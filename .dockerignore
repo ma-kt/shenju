@@ -1,0 +1,9 @@
+db.json
+data
+recordings
+tools
+.git
+.gitignore
+node_modules
+*.log
+_patch*.js

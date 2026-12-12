@@ -1,0 +1,27 @@
+app = "shenju"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+
+[[mounts]]
+  source = "shenju_data"
+  destination = "/app/data"
+
+[[mounts]]
+  source = "shenju_recordings"
+  destination = "/app/recordings"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 50
+    soft_limit = 20

@@ -1,0 +1,13 @@
+{
+  "name": "shenju",
+  "version": "1.3.0",
+  "private": true,
+  "description": "深聚 - 全用户行为静默记录与页面内置静默录像",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

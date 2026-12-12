@@ -1,0 +1,12 @@
+# 运行时数据库（本机旧库 + 活跃库，均不进仓库/镜像）
+/db.json
+data/
+# 运行时录像
+recordings/
+# 本机工具与临时文件
+tools/
+_patch*.js
+*.log
+node_modules/
+.DS_Store
+deploy-fly.ps1
