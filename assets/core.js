@@ -46,8 +46,21 @@ window.ic = window.ic || function (n) {
     "skip-back": ["M19 20 9 12l10-8v16z", "M5 19V5"],
     "skip-forward": ["M5 4l10 8-10 8V4z", "M19 5v14"]
   };
-  var p = a[n];
-  if (!p) return n;
+  var alias = {
+    "arrow_back": "arrow-left", "chevron_right": "chevron-right", "chevron_left": "chevron-left",
+    "chevron_down": "chevron-down", "chevron_up": "chevron-up", "people": "users", "person": "user",
+    "music_note": "music", "grid_view": "grid", "apps": "grid", "chat_bubble": "message-circle",
+    "forum": "message-circle", "sports_esports": "gamepad", "auto_awesome": "sparkle",
+    "card_giftcard": "gift", "redeem": "gift", "article": "file-text", "leaderboard": "bar-chart"
+  };
+  var key = alias[n] || n;
+  var p = a[key];
+  if (!p) {
+    var s = String(n == null ? "" : n).replace(/[<>&"]/g, function (c) {
+      return { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c];
+    });
+    return '<span class="material-symbols-outlined mi">' + s + '</span>';
+  }
   var d = '';
   for (var i = 0; i < p.length; i++) d += '<path d="' + p[i] + '"/>';
   return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
