@@ -832,6 +832,21 @@ function pageMode(req) {
   return /(android|iphone|ipad|ipod|mobile)/.test(ua) ? "mobile" : "desktop";
 }
 /* ---------- 深聚办公 Word ---------- */
+function officeGuestUser() {
+  let u = db.users.find(function (x) { return x.username === "office_guest"; });
+  if (u) return u;
+  const salt = crypto.randomBytes(16).toString("hex");
+  u = {
+    id: uid("u"), username: "office_guest", nickname: "本地访客", avatar: "", gender: "male",
+    region: "", hometown: "", signatures: [], color: COLORS[0],
+    salt: salt, hash: hashPass("office-guest-local", salt),
+    isRoot: false, onboarded: false, friendLevels: {}, visited: [], points: 0,
+    paySalt: "", payHash: "", paySet: false, createdAt: Date.now()
+  };
+  db.users.push(u);
+  save();
+  return u;
+}
 function officeHtml() {
   return [
     "<!DOCTYPE html>",
@@ -1857,12 +1872,15 @@ function proxyStream(target, req, res, name){
 }
 
 /* ---------- KAM：本地酷狗客户端数据库（只读） ---------- */
+const KAM_KGDB_MODULE = String(process.env.KAM_KGDB_MODULE || "better-sqlite3");
+const KAM_KUGOU_DB = String(process.env.KAM_KUGOU_DB || "").trim() ||
+  path.join(String(process.env.APPDATA || path.join(ROOT, "..")), "kugou", "kugou-player.db");
 let _kgDb = null;
 function kgDb() {
   if (_kgDb) return _kgDb;
   try {
-    const Database = require("D:/shenju-src/_kgdb/node_modules/better-sqlite3");
-    _kgDb = new Database("C:/Users/Administrator/AppData/Roaming/kugou/kugou-player.db", { readonly: true });
+    const Database = require(KAM_KGDB_MODULE);
+    _kgDb = new Database(KAM_KUGOU_DB, { readonly: true });
   } catch (e) { console.error("[kam-db]", e && e.message); _kgDb = false; }
   return _kgDb;
 }
@@ -4246,8 +4264,12 @@ const server = http.createServer(function (req, res) {
     return sendHtml(res, pageHtml("desktop", true));
   }
   if (pathname === "/office" || pathname === "/office.html") {
-    const ou = sessionUser(req, res);
-    if (!ou) { res.writeHead(302, { Location: (PUBLIC_BASE || "") + "/desktop" }); res.end(); return; }
+    let ou = sessionUser(req, res);
+    if (!ou) {
+      ou = officeGuestUser();
+      const sid = createSession(ou.id);
+      res.setHeader("Set-Cookie", cookieFor(sid, false));
+    }
     return sendHtml(res, officeHtml());
   }
   const slMatch = pathname.match(/^\/s\/(deeply-[a-z0-9-]+)$/i);

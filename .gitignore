@@ -1,12 +1,39 @@
-# 运行时数据库（本机旧库 + 活跃库，均不进仓库/镜像）
+# 运行时数据（不进仓库/镜像）
 /db.json
-data/
-# 运行时录像
-recordings/
-# 本机工具与临时文件
-tools/
-_patch*.js
-*.log
+/data/
+/recordings/
+/tools/
+
+# 依赖
 node_modules/
-.DS_Store
+
+# 环境变量与密钥（切勿入库）
+.env
+.env.local
+.env.*.local
+
+# 本地部署脚本（含账号/令牌）
 deploy-fly.ps1
+deploy-hf.local.ps1
+
+# 构建产物与安装包
+*.apk
+/dist/
+/download/
+
+# 日志与临时文件
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.vscode/
+.idea/
+
+# 临时补丁/调试脚本
+_patch*.js
+_patch*.py
+patch_*.js
+patch_*.py
+fix_*.py
