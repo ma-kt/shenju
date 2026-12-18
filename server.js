@@ -19,6 +19,8 @@ const ROOT = __dirname;
 const ASSET_DIR = path.join(ROOT, "assets");
 const REC_DIR = path.join(ROOT, "recordings");
 fs.mkdirSync(REC_DIR, { recursive: true });
+const OFFICE_DIR = path.join(ROOT, "data", "office");
+fs.mkdirSync(OFFICE_DIR, { recursive: true });
 const APK_FILE = process.env.SHENJU_APK || path.join(ROOT, "..", "..", "download", "shenju.apk");
 const DB_FILE = process.env.SHENJU_DB
   ? path.resolve(process.env.SHENJU_DB)
@@ -28,7 +30,7 @@ const COLORS = ["#8b5cf6", "#5b8def", "#00a8a8", "#e17055", "#f0932b", "#6ab04c"
 const SERVER_START = Date.now();
 const APP_VERSION2 = "1.3.0";
 function emptyDb() {
-  return { users: [], guilds: [], messages: {}, dmConvs: [], dms: {}, sessions: {}, voice: {}, reads: {}, posts: {}, groupBans: {}, mutes: {}, auditLogs: [], transactions: [], redpackets: [], behaviorLogs: [], recordings: [], shenjuCounter: 0, shenjuDate: "", config: {}, dev: {}, shortlinks: [] };
+  return { users: [], guilds: [], messages: {}, dmConvs: [], dms: {}, sessions: {}, voice: {}, reads: {}, posts: {}, groupBans: {}, mutes: {}, auditLogs: [], transactions: [], redpackets: [], behaviorLogs: [], recordings: [], shenjuCounter: 0, shenjuDate: "", config: {}, dev: {}, shortlinks: [], officeDocs: [] };
 }
 function defaultConfig() {
   return {
@@ -83,7 +85,8 @@ function ensureDevFields() {
   });
   if (dirty) { try { save(); } catch (e) {} }
 }
-function ensureAllFields() { ensureRootUser(); ensureWalletFields(); ensureDevFields(); }
+function ensureAllFields() { ensureRootUser(); ensureWalletFields(); ensureDevFields(); ensureOfficeFields(); }
+function ensureOfficeFields() { if (!Array.isArray(db.officeDocs)) { db.officeDocs = []; try { save(); } catch (e) {} } }
 ensureAllFields();
 // ===== Backblaze B2 云端持久化（录像归档 + 数据库备份，容器重启不丢）=====
 const https = require("https");
@@ -827,6 +830,119 @@ function pageMode(req) {
   if (mode) return mode;
   const ua = String(req.headers["user-agent"] || "").toLowerCase();
   return /(android|iphone|ipad|ipod|mobile)/.test(ua) ? "mobile" : "desktop";
+}
+/* ---------- 深聚办公 Word ---------- */
+function officeHtml() {
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="zh-CN">',
+    "<head>",
+    '<meta charset="UTF-8" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    "<title>深聚办公 · Word</title>",
+    '<link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png" />',
+    '<link rel="stylesheet" href="/assets/office/office.css" />',
+    "</head>",
+    '<body>',
+    '<div id="office-app">',
+    '  <aside id="office-sidebar">',
+    '    <div class="office-brand">深聚办公</div>',
+    '    <div class="office-sub">Word 文档</div>',
+    '    <button id="office-new" class="office-new-btn">＋ 新建文档</button>',
+    '    <div id="office-list" class="office-list"></div>',
+    '    <a class="office-back" href="/desktop">← 返回深聚</a>',
+    '  </aside>',
+    '  <main id="office-main">',
+    '    <div id="office-topbar">',
+    '      <input id="office-title" class="office-title" placeholder="未命名文档" />',
+    '      <span id="office-status" class="office-status"></span>',
+    '      <button id="office-download" class="office-btn" title="下载当前文档为 .docx">下载</button>',
+    '    </div>',
+    '    <div id="superdoc-toolbar"></div>',
+    '    <div id="superdoc"></div>',
+    '    <div id="office-empty" class="office-empty">从左侧选择或新建一个文档开始编辑</div>',
+    '  </main>',
+    '</div>',
+    '<div id="office-loader" class="office-loader">正在加载编辑器…</div>',
+    '<script>window.__officeShim=(function(){var msgs=[];var vscode={postMessage:function(m){msgs.push(m);if(window.__officeOnMsg)window.__officeOnMsg(m);}};window.acquireVsCodeApi=function(){return vscode;};window.__officePost=function(msg){window.postMessage(msg,location.origin);};window.__officeMsgs=msgs;return vscode;})();</script>',
+    '<script src="/assets/office/superdoc-main.js"></script>',
+    '<script src="/assets/office/office.js"></script>',
+    "</body>",
+    "</html>"
+  ].join("\n");
+}
+async function handleOffice(req, res, pathname) {
+  if (pathname.indexOf("/api/office/") !== 0) return false;
+  const user = sessionUser(req, res);
+  if (!user) { fail(res, "请先登录", 401); return true; }
+  if (pathname === "/api/office/docs" && req.method === "GET") {
+    const list = (db.officeDocs || []).filter(function (d) { return d.userId === user.id; })
+      .map(function (d) { return { id: d.id, name: d.name, updatedAt: d.updatedAt, size: d.size }; })
+      .sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+    return sendJson(res, 200, { docs: list });
+  }
+  if (pathname === "/api/office/docs" && req.method === "POST") {
+    const body = await readBody(req).catch(function () { return "{}"; });
+    let name = "未命名文档";
+    try { const o = JSON.parse(body || "{}"); if (o.name && String(o.name).trim()) name = String(o.name).trim().slice(0, 80); } catch (e) {}
+    const id = crypto.randomBytes(8).toString("hex");
+    const now = Date.now();
+    const doc = { id: id, userId: user.id, name: name, createdAt: now, updatedAt: now, size: 0 };
+    try {
+      const tpl = path.join(ASSET_DIR, "office", "blank.docx");
+      const dst = path.join(OFFICE_DIR, id + ".docx");
+      fs.copyFileSync(tpl, dst);
+      doc.size = fs.statSync(dst).size;
+    } catch (e) { return fail(res, "创建文档失败：" + e.message, 500); }
+    if (!Array.isArray(db.officeDocs)) db.officeDocs = [];
+    db.officeDocs.push(doc);
+    save();
+    return sendJson(res, 200, { id: id, name: name, updatedAt: now, size: doc.size });
+  }
+  const m = pathname.match(/^\/api\/office\/docs\/([a-zA-Z0-9_-]+)$/);
+  if (!m) return false;
+  const id = m[1];
+  const doc = (db.officeDocs || []).find(function (d) { return d.id === id; });
+  if (!doc || doc.userId !== user.id) { fail(res, "文档不存在", 404); return true; }
+  if (req.method === "GET") {
+    const fp = path.join(OFFICE_DIR, id + ".docx");
+    if (!fs.existsSync(fp)) { fail(res, "文档文件缺失", 404); return true; }
+    const st = fs.statSync(fp);
+    res.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Length": st.size });
+    fs.createReadStream(fp).pipe(res);
+    return true;
+  }
+  if (req.method === "PUT") {
+    const fp = path.join(OFFICE_DIR, id + ".docx");
+    const chunks = [];
+    try {
+      await new Promise(function (resolve, reject) {
+        req.on("data", function (c) { chunks.push(c); });
+        req.on("end", resolve);
+        req.on("error", reject);
+      });
+    } catch (e) { return fail(res, "读取失败", 400); }
+    const buf = Buffer.concat(chunks);
+    if (buf.length === 0) { fail(res, "内容为空", 400); return true; }
+    fs.writeFileSync(fp, buf);
+    doc.size = buf.length;
+    doc.updatedAt = Date.now();
+    save();
+    return sendJson(res, 200, { ok: true, size: buf.length, updatedAt: doc.updatedAt });
+  }
+  if (req.method === "PATCH") {
+    const o = await readBody(req).catch(function () { return {}; });
+    if (o && o.name && String(o.name).trim()) { doc.name = String(o.name).trim().slice(0, 80); doc.updatedAt = Date.now(); save(); }
+    return sendJson(res, 200, { ok: true, name: doc.name, updatedAt: doc.updatedAt });
+  }
+  if (req.method === "DELETE") {
+    const fp = path.join(OFFICE_DIR, id + ".docx");
+    try { fs.unlinkSync(fp); } catch (e) {}
+    db.officeDocs = (db.officeDocs || []).filter(function (d) { return d.id !== id; });
+    save();
+    return sendJson(res, 200, { ok: true });
+  }
+  return false;
 }
 /* ---------- 接口 ---------- */
 async function handleAuth(req, res, pathname) {
@@ -4129,6 +4245,11 @@ const server = http.createServer(function (req, res) {
   if (pathname === "/music" || pathname === "/music.html") {
     return sendHtml(res, pageHtml("desktop", true));
   }
+  if (pathname === "/office" || pathname === "/office.html") {
+    const ou = sessionUser(req, res);
+    if (!ou) { res.writeHead(302, { Location: (PUBLIC_BASE || "") + "/desktop" }); res.end(); return; }
+    return sendHtml(res, officeHtml());
+  }
   const slMatch = pathname.match(/^\/s\/(deeply-[a-z0-9-]+)$/i);
   if (slMatch && req.method === "GET") {
     if (!isShenjuEcosystem(req)) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("404 Not Found"); return; }
@@ -4166,7 +4287,11 @@ const server = http.createServer(function (req, res) {
   if (pathname.indexOf("/api/") === 0) {
     Promise.resolve()
       .then(function () {
-        return handleAuth(req, res, pathname);
+        return handleOffice(req, res, pathname);
+      })
+      .then(function (handled) {
+        if (handled === false) return handleAuth(req, res, pathname);
+        return null;
       })
       .then(function (handled) {
         if (handled === false) return handleApi(req, res, pathname);
