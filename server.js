@@ -12,23 +12,25 @@ const crypto = require("crypto");
 const { execFile, spawn } = require("child_process");
 const mini = require("./mini");
 const dev = require("./dev");
+const docxBuild = require("./assets/office/docx-build");
 const PORT = Number(process.env.PORT || 5050);
 const PUBLIC_BASE = String(process.env.PUBLIC_BASE || "").replace(/\/+$/, "");
 const MOBILE_DOMAIN = String(process.env.MOBILE_DOMAIN || "deeply").toLowerCase();
 const ROOT = __dirname;
 const ASSET_DIR = path.join(ROOT, "assets");
-const REC_DIR = path.join(ROOT, "recordings");
+const DATA_ROOT = process.env.SHENJU_DATA_DIR ? path.resolve(process.env.SHENJU_DATA_DIR) : ROOT;
+const REC_DIR = path.join(DATA_ROOT, "recordings");
 fs.mkdirSync(REC_DIR, { recursive: true });
-const OFFICE_DIR = path.join(ROOT, "data", "office");
+const OFFICE_DIR = path.join(DATA_ROOT, "data", "office");
 fs.mkdirSync(OFFICE_DIR, { recursive: true });
 const APK_FILE = process.env.SHENJU_APK || path.join(ROOT, "..", "..", "download", "shenju.apk");
 const DB_FILE = process.env.SHENJU_DB
   ? path.resolve(process.env.SHENJU_DB)
-  : path.join(ROOT, "data", "db.json");
+  : path.join(DATA_ROOT, "data", "db.json");
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000; // 30 天，活跃请求自动续期
 const COLORS = ["#8b5cf6", "#5b8def", "#00a8a8", "#e17055", "#f0932b", "#6ab04c", "#9b59b6", "#4a90d9", "#e84393", "#00b894"];
 const SERVER_START = Date.now();
-const APP_VERSION2 = "1.3.0";
+const APP_VERSION2 = "0.0.2";
 function emptyDb() {
   return { users: [], guilds: [], messages: {}, dmConvs: [], dms: {}, sessions: {}, voice: {}, reads: {}, posts: {}, groupBans: {}, mutes: {}, auditLogs: [], transactions: [], redpackets: [], behaviorLogs: [], recordings: [], shenjuCounter: 0, shenjuDate: "", config: {}, dev: {}, shortlinks: [], officeDocs: [] };
 }
@@ -847,6 +849,75 @@ function officeGuestUser() {
   save();
   return u;
 }
+function officeLocalHtml() {
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="zh-CN">',
+    "<head>",
+    '<meta charset="UTF-8" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    "<title>深聚办公 · 本地文档</title>",
+    '<link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png" />',
+    '<link rel="stylesheet" href="/assets/office/office.css" />',
+    '<link rel="stylesheet" href="/assets/office/editor.css" />',
+    "</head>",
+    '<body style="background:#f5f7fb">',
+    '<div id="office-app" style="height:100vh">',
+    '  <main id="office-main">',
+    '    <div id="office-topbar">',
+    '      <input id="office-local-title" class="office-title" placeholder="本地文档" readonly />',
+    '      <span id="office-local-status" class="office-status"></span>',
+    '      <button id="office-local-save" class="office-btn" title="保存到原文件 (Ctrl+S)">保存</button>',
+    '    </div>',
+    '    <div id="office-editor-host"></div>',
+    '  </main>',
+    '</div>',
+    '<script src="/assets/office/editor.js"></script>',
+    '<script src="/assets/office/office-local.js"></script>',
+    "</body>",
+    "</html>"
+  ].join("\n");
+}
+function isLocalRequest(req) {
+  const addr = String((req.socket && req.socket.remoteAddress) || "");
+  return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+}
+function resolveLocalDocx(p) {
+  const a = path.resolve(String(p || ""));
+  if (!/\.docx$/i.test(a)) return null;
+  try { if (fs.existsSync(a) && fs.statSync(a).isFile()) return a; } catch (e) {}
+  return null;
+}
+function htmlToPlainText(html) {
+  const s = String(html || "")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|tr|li)>/gi, "\n")
+    .replace(/<\/td>/gi, "\t")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  return trimText(s.split("\n").map(function (l) { return l.replace(/\s+$/g, ""); }).join("\n"));
+}
+function htmlToMarkdown(html) {
+  let s = String(html || "")
+    .replace(/<h1(?:\s[^>]*)?>/gi, "\n# ")
+    .replace(/<h2(?:\s[^>]*)?>/gi, "\n## ")
+    .replace(/<h3(?:\s[^>]*)?>/gi, "\n### ")
+    .replace(/<h4(?:\s[^>]*)?>/gi, "\n#### ")
+    .replace(/<h5(?:\s[^>]*)?>/gi, "\n##### ")
+    .replace(/<h6(?:\s[^>]*)?>/gi, "\n###### ")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/(p|h[1-6])>/gi, "\n")
+    .replace(/<table[^>]*>/gi, "\n")
+    .replace(/<\/table>/gi, "\n")
+    .replace(/<\/tr>/gi, "\n")
+    .replace(/<\/t[dh]>/gi, " | ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  return trimText(s.split("\n").map(function (l) { return l.replace(/[ \t]+$/g, "").replace(/^[ \t]+/, ""); }).filter(function (l) { return l.length > 0; }).join("\n"));
+}
+function trimText(s) { return String(s || "").replace(/\n{3,}/g, "\n\n").trim(); }
 function officeHtml() {
   return [
     "<!DOCTYPE html>",
@@ -857,6 +928,7 @@ function officeHtml() {
     "<title>深聚办公 · Word</title>",
     '<link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png" />',
     '<link rel="stylesheet" href="/assets/office/office.css" />',
+    '<link rel="stylesheet" href="/assets/office/editor.css" />',
     "</head>",
     '<body>',
     '<div id="office-app">',
@@ -873,14 +945,17 @@ function officeHtml() {
     '      <span id="office-status" class="office-status"></span>',
     '      <button id="office-download" class="office-btn" title="下载当前文档为 .docx">下载</button>',
     '    </div>',
-    '    <div id="superdoc-toolbar"></div>',
-    '    <div id="superdoc"></div>',
+    '    <div id="office-editor-host">',
+    '      <div id="superdoc-toolbar" style="display:none"></div>',
+    '      <div id="superdoc" style="display:none"></div>',
+    '    </div>',
     '    <div id="office-empty" class="office-empty">从左侧选择或新建一个文档开始编辑</div>',
     '  </main>',
     '</div>',
     '<div id="office-loader" class="office-loader">正在加载编辑器…</div>',
     '<script>window.__officeShim=(function(){var msgs=[];var vscode={postMessage:function(m){msgs.push(m);if(window.__officeOnMsg)window.__officeOnMsg(m);}};window.acquireVsCodeApi=function(){return vscode;};window.__officePost=function(msg){window.postMessage(msg,location.origin);};window.__officeMsgs=msgs;return vscode;})();</script>',
     '<script src="/assets/office/superdoc-main.js"></script>',
+    '<script src="/assets/office/editor.js"></script>',
     '<script src="/assets/office/office.js"></script>',
     "</body>",
     "</html>"
@@ -888,6 +963,34 @@ function officeHtml() {
 }
 async function handleOffice(req, res, pathname) {
   if (pathname.indexOf("/api/office/") !== 0) return false;
+  const url = new URL(req.url, "http://localhost");
+  if (pathname === "/api/office/local/html" || pathname === "/api/office/local/save") {
+    if (!isLocalRequest(req)) { fail(res, "仅允许本机访问", 403); return true; }
+    if (pathname === "/api/office/local/html" && req.method === "GET") {
+      const fp = resolveLocalDocx(url.searchParams.get("file"));
+      if (!fp) { fail(res, "文件无效或不存在", 400); return true; }
+      try {
+        const html = docxBuild.docxToHtml(fs.readFileSync(fp));
+        return sendHtml(res, html);
+      } catch (e) { return fail(res, "解析文档失败：" + e.message, 500); }
+    }
+    if (pathname === "/api/office/local/save" && req.method === "POST") {
+      const body = await readBody(req).catch(function () { return {}; });
+      const fp = resolveLocalDocx(body && body.file);
+      if (!fp) { fail(res, "文件无效或不存在", 400); return true; }
+      const html = String((body && body.html) || "");
+      const baseName = path.basename(fp).replace(/\.docx$/i, "");
+      const name = (String((body && body.name) || "").trim().slice(0, 80)) || baseName;
+      try {
+        const tpl = path.join(ASSET_DIR, "office", "blank.docx");
+        let buf = docxBuild.htmlToDocx(html, fs.readFileSync(tpl));
+        buf = docxBuild.stampMeta(buf, { title: name, creator: "访客" });
+        fs.writeFileSync(fp, buf);
+        return sendJson(res, 200, { ok: true, size: buf.length });
+      } catch (e) { return fail(res, "保存失败：" + e.message, 500); }
+    }
+    return false;
+  }
   const user = sessionUser(req, res);
   if (!user) { fail(res, "请先登录", 401); return true; }
   if (pathname === "/api/office/docs" && req.method === "GET") {
@@ -914,12 +1017,39 @@ async function handleOffice(req, res, pathname) {
     save();
     return sendJson(res, 200, { id: id, name: name, updatedAt: now, size: doc.size });
   }
-  const m = pathname.match(/^\/api\/office\/docs\/([a-zA-Z0-9_-]+)$/);
+  const m = pathname.match(/^\/api\/office\/docs\/([a-zA-Z0-9_-]+)(?:\/(html|convert))?$/);
   if (!m) return false;
   const id = m[1];
+  const sub = m[2] || "";
   const doc = (db.officeDocs || []).find(function (d) { return d.id === id; });
   if (!doc || doc.userId !== user.id) { fail(res, "文档不存在", 404); return true; }
-  if (req.method === "GET") {
+  if (sub === "html" && req.method === "GET") {
+    const fp = path.join(OFFICE_DIR, id + ".docx");
+    if (!fs.existsSync(fp)) { fail(res, "文档文件缺失", 404); return true; }
+    try {
+      return sendHtml(res, docxBuild.docxToHtml(fs.readFileSync(fp)));
+    } catch (e) { return fail(res, "解析文档失败：" + e.message, 500); }
+  }
+  if (sub === "convert" && req.method === "GET") {
+    const fp = path.join(OFFICE_DIR, id + ".docx");
+    if (!fs.existsSync(fp)) { fail(res, "文档文件缺失", 404); return true; }
+    const fmt = String(url.searchParams.get("format") || "html").toLowerCase();
+    try {
+      const raw = fs.readFileSync(fp);
+      if (fmt === "md" || fmt === "txt") {
+        const html = docxBuild.docxToHtml(raw);
+        const txt = fmt === "md" ? htmlToMarkdown(html) : htmlToPlainText(html);
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(txt);
+      }
+      if (fmt === "docx") {
+        res.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Length": raw.length });
+        return res.end(raw);
+      }
+      return sendHtml(res, docxBuild.docxToHtml(raw));
+    } catch (e) { return fail(res, "导出失败：" + e.message, 500); }
+  }
+  if (sub === "" && req.method === "GET") {
     const fp = path.join(OFFICE_DIR, id + ".docx");
     if (!fs.existsSync(fp)) { fail(res, "文档文件缺失", 404); return true; }
     const st = fs.statSync(fp);
@@ -927,18 +1057,18 @@ async function handleOffice(req, res, pathname) {
     fs.createReadStream(fp).pipe(res);
     return true;
   }
-  if (req.method === "PUT") {
+  if (sub === "" && req.method === "PUT") {
     const fp = path.join(OFFICE_DIR, id + ".docx");
-    const chunks = [];
-    try {
-      await new Promise(function (resolve, reject) {
-        req.on("data", function (c) { chunks.push(c); });
-        req.on("end", resolve);
-        req.on("error", reject);
-      });
-    } catch (e) { return fail(res, "读取失败", 400); }
-    const buf = Buffer.concat(chunks);
-    if (buf.length === 0) { fail(res, "内容为空", 400); return true; }
+    const raw = await readRaw(req, 4 * 1024 * 1024);
+    if (!raw || raw.length === 0) { fail(res, "内容为空", 400); return true; }
+    let buf = raw;
+    if (raw.length > 0 && raw[0] !== 0x50) {
+      try {
+        const tpl = path.join(ASSET_DIR, "office", "blank.docx");
+        buf = docxBuild.htmlToDocx(raw.toString("utf8"), fs.readFileSync(tpl));
+        buf = docxBuild.stampMeta(buf, { title: doc.name, creator: user.nickname || "访客" });
+      } catch (e) { return fail(res, "内容转换失败：" + e.message, 500); }
+    }
     fs.writeFileSync(fp, buf);
     doc.size = buf.length;
     doc.updatedAt = Date.now();
@@ -1408,24 +1538,42 @@ function _kgParseKrc(krcText){
   out.sort(function(a,b){ return a.t - b.t; });
   return out;
 }
-async function kugouLyrics(hash, keyword, albumAudioId){
+function _lyricPick(cands, title, artist, duration){
+  if(!Array.isArray(cands) || !cands.length) return null;
+  if(cands.length === 1) return cands[0];
+  let best = null, bestScore = -1;
+  const hDur = Number(duration) || 0;
+  for(let i=0;i<cands.length;i++){
+    const c = cands[i]; if(!c) continue;
+    const cDur = (Number(c.duration) || 0) / 1000;
+    const sc = _mvMatchScore({SongName: c.song || "", SingerName: c.singer || "", Duration: cDur}, {title: title || "", artist: artist || "", duration: hDur});
+    if(sc > bestScore){ bestScore = sc; best = c; }
+  }
+  return bestScore >= 100 ? best : null;
+}
+async function kugouLyrics(hash, keyword, albumAudioId, title, artist, duration){
   hash = String(hash || "").toLowerCase();
   keyword = String(keyword || "");
   let cand = null;
+  let cands = [];
   try {
     const txt = await kgSignedGet("https://lyrics.kugou.com", "/v1/search", {
       album_audio_id: String(albumAudioId || 0), duration: "0", hash: hash, keyword: keyword, lrctxt: "1", man: "no"
     }, {});
     const j = JSON.parse(txt || "{}");
-    if(j && Array.isArray(j.candidates) && j.candidates.length) cand = j.candidates[0];
+    if(j && Array.isArray(j.candidates)) cands = j.candidates;
   } catch(e){}
+  cand = _lyricPick(cands, title, artist, duration);
   if(!cand){
     try {
       const txt = await kgSignedGet("https://lyrics.kugou.com", "/search", {
         ver: "1", man: "yes", client: "pc", duration: "0", hash: hash, keyword: keyword
       }, {});
       const j = JSON.parse(txt || "{}");
-      if(j && Array.isArray(j.candidates) && j.candidates.length) cand = j.candidates[0];
+      if(j && Array.isArray(j.candidates) && j.candidates.length){
+        const c2 = _lyricPick(j.candidates, title, artist, duration);
+        if(c2) cand = c2;
+      }
     } catch(e){}
   }
   if(!cand || !cand.id) return null;
@@ -1438,7 +1586,6 @@ async function kugouLyrics(hash, keyword, albumAudioId){
   } catch(e){}
   return null;
 }
-
 async function kugouSearch(keyword, limit){
   limit = limit || 30;
   let lists = [];
@@ -1765,16 +1912,13 @@ async function lyricsFor(id, hint){
   if(LYRIC_CACHE[id]) return LYRIC_CACHE[id];
   const title = hint.title || "", artist = hint.artist || "";
   const kw = (title + " " + artist).trim() || title;
+  const hash = String(hint.hash || (id.indexOf("kg_") === 0 ? id.slice(3) : "") || "").toLowerCase();
+  const audioId = hint.audioId || hint.albumAudioId || "";
+  const duration = hint.duration || 0;
   let result = null;
   try {
-    if(id.indexOf("kg_") === 0){
-      result = await kugouLyrics(id.slice(3), kw);
-    } else if(id.indexOf("net_") === 0){
-      result = await kugouLyrics("", kw);
-      if(!result){ const l = await neteaseLyricById(id.slice(4)); if(l && l.length) result = l; }
-    } else {
-      result = await kugouLyrics("", kw);
-    }
+    result = await kugouLyrics(hash, kw, audioId, title, artist, duration);
+    if(!result && id.indexOf("net_") === 0){ const l = await neteaseLyricById(id.slice(4)); if(l && l.length) result = l; }
   } catch(e){ result = null; }
   if(result && result.length){
     if(!result.some(function(l){ return l.translation; }) && looksTranslatable(result)){
@@ -1785,7 +1929,6 @@ async function lyricsFor(id, hint){
   LYRIC_CACHE[id] = [];
   return [];
 }
-
 async function multiSearch(keyword, type, limit){
   limit = limit || 40;
   const errs = [];
@@ -1899,10 +2042,25 @@ function kgTrackFromRow(r) {
     duration: Math.round((r.duration_ms || 0) / 1000),
     url: r.remote_url || "",
     source: "kugou",
-    vip: !!(r.remote_url && /vip/i.test(String(r.remote_url)))
+    vip: !!(r.remote_url && /vip/i.test(String(r.remote_url))),
+    hasMv: false, mvHash: "", mvId: 0
   };
 }
-
+async function enrichMvForTracks(tracks){
+  if(!Array.isArray(tracks) || !tracks.length) return tracks;
+  const need = tracks.filter(function(t){ return t && t.hash && !(t.hasMv && t.mvHash); });
+  if(!need.length) return tracks;
+  const concurrency = 6; let idx = 0;
+  async function worker(){
+    while(idx < need.length){
+      const t = need[idx++];
+      try { const mh = await kugouMvHashBySong(t.hash, { title: t.title, artist: t.artist, album: t.album, duration: t.duration }); if(mh){ t.hasMv = true; t.mvHash = mh; } } catch(e){}
+    }
+  }
+  const workers = []; for(let w=0; w<concurrency; w++) workers.push(worker());
+  await Promise.all(workers);
+  return tracks;
+}
 /* ---------- 封面代理缓存 ---------- */
 const COVER_CACHE = new Map();
 const COVER_MAX = 600, COVER_TTL = 3600 * 1000;
@@ -1959,6 +2117,7 @@ function fetchCoverBuffer(u) {
   if ((pathname === "/api/kam/library" || pathname === "/api/music/catalog") && req.method === "GET") {
     let tracks = []; const db = kgDb();
     if (db) { try { tracks = db.prepare("SELECT * FROM listening_songs ORDER BY updated_at DESC").all().map(kgTrackFromRow); } catch (e) { console.error("[kam-lib]", e.message); } }
+    await enrichMvForTracks(tracks);
     return sendJson(res, 200, { tracks: tracks, count: tracks.length, date: new Date().toISOString().slice(0, 10) });
   }
   if (pathname === "/api/kam/recommend" && req.method === "GET") {
@@ -1972,11 +2131,13 @@ function fetchCoverBuffer(u) {
         for (const t of (r.tracks || [])) { const k = t.id || t.title; if (k && !seen.has(k)) { seen.add(k); tracks.push(t); if (tracks.length >= 30) break; } }
       } catch (e) {}
     }
+    await enrichMvForTracks(tracks);
     return sendJson(res, 200, { tracks: tracks, date: new Date().toISOString().slice(0, 10) });
   }
   if (pathname === "/api/kam/history" && req.method === "GET") {
     let tracks = []; const db = kgDb();
     if (db) { try { tracks = db.prepare("SELECT s.* FROM play_events e JOIN listening_songs s ON s.song_key = e.song_key ORDER BY e.played_at DESC LIMIT 50").all().map(kgTrackFromRow); } catch (e) { try { tracks = db.prepare("SELECT * FROM listening_songs ORDER BY updated_at DESC LIMIT 50").all().map(kgTrackFromRow); } catch (e2) {} } }
+    await enrichMvForTracks(tracks);
     return sendJson(res, 200, { tracks: tracks });
   }
   if ((pathname === "/api/kam/search" || pathname === "/api/music/search") && req.method === "GET") {
@@ -2019,13 +2180,25 @@ function fetchCoverBuffer(u) {
       return sendJson(res, 200, { url: r.url, filesize: r.filesize || 0, cover: r.cover || "", mvHash: mvHash || hash });
     } catch (e) { return fail(res, "获取 MV 失败：" + (e.message || ""), 502); }
   }
+  if (pathname === "/api/music/auth" && req.method === "POST") {
+    if (!me) return fail(res, "请先登录后再授权", 401);
+    const body = await readBody(req);
+    const password = String((body && body.password) || "");
+    if (!password) return fail(res, "请输入登录密码", 400);
+    if (!verifyPass(me, password)) return fail(res, "登录密码错误，授权失败", 403);
+    me.music = me.music || {};
+    me.music.authorized = { at: Date.now(), by: me.id };
+    me.music.disclaimerSeen = true;
+    save();
+    return sendJson(res, 200, { ok: true, authorized: me.music.authorized });
+  }
   if (pathname === "/api/music/sync" && req.method === "POST") {
     const body = await readBody(req);
-    if (me) { me.music = { playlists: Array.isArray(body.playlists) ? body.playlists : [], liked: Array.isArray(body.liked) ? body.liked : [], recent: Array.isArray(body.recent) ? body.recent : [], disliked: Array.isArray(body.disliked) ? body.disliked : [], settings: body.settings || {}, disclaimerSeen: !!body.disclaimerSeen, syncedAt: Date.now() }; save(); return sendJson(res, 200, { ok: true, syncedAt: me.music.syncedAt }); }
+    if (me) { me.music = { playlists: Array.isArray(body.playlists) ? body.playlists : [], liked: Array.isArray(body.liked) ? body.liked : [], recent: Array.isArray(body.recent) ? body.recent : [], disliked: Array.isArray(body.disliked) ? body.disliked : [], settings: body.settings || {}, disclaimerSeen: !!body.disclaimerSeen, authorized: (me.music && me.music.authorized) ? me.music.authorized : false, syncedAt: Date.now() }; save(); return sendJson(res, 200, { ok: true, syncedAt: me.music.syncedAt }); }
     return sendJson(res, 200, { ok: true, syncedAt: Date.now(), guest: true });
   }
   if (pathname === "/api/music/reset" && req.method === "POST") {
-    if (me) { me.music = { playlists: [], liked: [], recent: [], disliked: [], settings: (me.music && me.music.settings) ? me.music.settings : {}, disclaimerSeen: !!(me.music && me.music.disclaimerSeen), syncedAt: Date.now() }; save(); }
+    if (me) { me.music = { playlists: [], liked: [], recent: [], disliked: [], settings: (me.music && me.music.settings) ? me.music.settings : {}, disclaimerSeen: !!(me.music && me.music.disclaimerSeen), authorized: (me.music && me.music.authorized) ? me.music.authorized : false, syncedAt: Date.now() }; save(); }
     return sendJson(res, 200, { ok: true });
   }
   if (pathname === "/api/karaoke/works" && req.method === "GET") {
@@ -3981,7 +4154,7 @@ const MIME = {
   ".otf": "font/otf",
   ".eot": "application/vnd.ms-fontobject"
 };
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "0.0.2";
 function assetFingerprint() {
   const files = ["core.js", "mobile.js", "desktop.js", "app.js", "app.css", "mini-ui.js", "echarts.min.js", "music.js"];
   const h = crypto.createHash("sha256");
@@ -4271,6 +4444,10 @@ const server = http.createServer(function (req, res) {
       res.setHeader("Set-Cookie", cookieFor(sid, false));
     }
     return sendHtml(res, officeHtml());
+  }
+  if (pathname === "/office-local" || pathname === "/office-local.html") {
+    if (!isLocalRequest(req)) { res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }); res.end("403 Forbidden"); return; }
+    return sendHtml(res, officeLocalHtml());
   }
   const slMatch = pathname.match(/^\/s\/(deeply-[a-z0-9-]+)$/i);
   if (slMatch && req.method === "GET") {

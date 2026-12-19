@@ -1,0 +1,4 @@
+provider: github
+owner: ma-kt
+repo: shenju
+updaterCacheDirName: shenju-updater

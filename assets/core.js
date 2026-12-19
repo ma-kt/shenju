@@ -408,31 +408,64 @@ window.ic = window.ic || function (n) {
 
   /* ---------- 认证页 ---------- */
 
+  let qqAuthStylesInjected = false;
+  function injectQQAuthStyles() {
+    if (qqAuthStylesInjected) return;
+    qqAuthStylesInjected = true;
+    var st = document.createElement("style");
+    st.id = "qq-auth-styles";
+    st.textContent = "\n.qq-auth{position:fixed;inset:0;display:flex;background:linear-gradient(135deg,#f5f3ff 0%,#eef2ff 100%);font-family:-apple-system,\"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif;z-index:1000;overflow:hidden;}\n.qq-brand{position:relative;flex:0 0 42%;background:linear-gradient(160deg,#7c3aed 0%,#5b21b6 55%,#4c1d95 100%);color:#fff;overflow:hidden;display:flex;flex-direction:column;}\n.qq-brand-bg{position:absolute;inset:0;background:radial-gradient(circle at 20% 20%,rgba(255,255,255,.18),transparent 40%),radial-gradient(circle at 80% 70%,rgba(167,139,250,.5),transparent 50%),radial-gradient(circle at 50% 100%,rgba(255,255,255,.12),transparent 45%);}\n.qq-brand-inner{position:relative;z-index:1;padding:56px 48px;flex:1;display:flex;flex-direction:column;justify-content:space-between;}\n.qq-logo-mark{width:96px;height:96px;border-radius:24px;background:rgba(255,255,255,.15);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;font-size:56px;font-weight:800;box-shadow:0 8px 30px rgba(0,0,0,.2);}\n.qq-brand-name{margin-top:28px;font-size:44px;font-weight:800;letter-spacing:6px;}\n.qq-brand-slogan{margin-top:12px;font-size:17px;opacity:.88;line-height:1.7;}\n.qq-brand-feats{margin-top:40px;display:flex;flex-direction:column;gap:16px;}\n.qq-feat{display:flex;align-items:center;gap:12px;font-size:15px;opacity:.96;}\n.qq-mi{width:22px;height:22px;display:inline-block;vertical-align:middle;}\n.qq-brand .qq-mi{filter:brightness(0) invert(1);opacity:.92;}\n.qq-brand-foot{font-size:13px;opacity:.72;letter-spacing:.5px;}\n.qq-panel{flex:1;display:flex;align-items:center;justify-content:center;background:#fff;padding:40px;}\n.qq-panel-inner{width:360px;max-width:100%;}\n.qq-tabs{display:flex;gap:32px;margin-bottom:28px;border-bottom:1px solid #f0f0f0;}\n.qq-tab{background:none;border:none;padding:12px 0;font-size:17px;font-weight:600;color:#9ca3af;cursor:pointer;position:relative;transition:color .2s;}\n.qq-tab.active{color:#7c3aed;}\n.qq-tab.active::after{content:\"\";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px;background:linear-gradient(90deg,#7c3aed,#a78bfa);}\n.qq-avatar{width:84px;height:84px;border-radius:50%;margin:0 auto 22px;background:linear-gradient(135deg,#a78bfa,#7c3aed);color:#fff;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:700;box-shadow:0 6px 20px rgba(124,58,237,.35);}\n.qq-fields{display:flex;flex-direction:column;gap:14px;}\n.qq-field{display:flex;align-items:center;gap:10px;border:1.5px solid #e5e7eb;border-radius:12px;padding:0 14px;transition:border-color .2s,box-shadow .2s;background:#fafafa;}\n.qq-field:focus-within{border-color:#a78bfa;background:#fff;box-shadow:0 0 0 4px rgba(167,139,250,.15);}\n.qq-field .qq-ico{display:flex;}\n.qq-field .qq-mi{width:20px;height:20px;opacity:.75;}\n.qq-field input{flex:1;border:none;outline:none;background:transparent;padding:14px 0;font-size:15px;color:#111;}\n.qq-error{color:#ef4444;font-size:13px;margin:10px 2px;min-height:18px;}\n.qq-submit{width:100%;margin-top:8px;padding:14px;border:none;border-radius:12px;background:linear-gradient(135deg,#8b5cf6,#7c3aed);color:#fff;font-size:16px;font-weight:600;cursor:pointer;transition:transform .1s,box-shadow .2s;box-shadow:0 6px 18px rgba(124,58,237,.35);}\n.qq-submit:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(124,58,237,.45);}\n.qq-submit:active{transform:translateY(0);}\n.qq-submit:disabled{opacity:.6;cursor:not-allowed;}\n.qq-links{display:flex;justify-content:space-between;margin-top:16px;font-size:13px;}\n.qq-links a{color:#7c3aed;cursor:pointer;text-decoration:none;}\n.qq-links a:hover{text-decoration:underline;}\n.qq-third{margin-top:34px;text-align:center;}\n.qq-third span{display:block;font-size:12px;color:#9ca3af;margin-bottom:14px;position:relative;}\n.qq-third span::before,.qq-third span::after{content:\"\";position:absolute;top:50%;width:70px;height:1px;background:#eee;}\n.qq-third span::before{left:0;}.qq-third span::after{right:0;}\n.qq-third-icons{display:flex;justify-content:center;gap:14px;}\n.qq-third-btn{width:40px;height:40px;border-radius:50%;border:1.5px solid #e5e7eb;background:#fff;cursor:pointer;font-size:15px;font-weight:700;transition:all .2s;color:#6b7280;}\n.qq-third-btn:hover{border-color:#a78bfa;color:#7c3aed;transform:translateY(-2px);}\n.qq-register{max-height:72vh;overflow-y:auto;padding-right:6px;}\n.qq-register::-webkit-scrollbar{width:6px;}\n.qq-register::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px;}\n.qq-auth .reg-wizard{padding:0;}\n.qq-auth .reg-steps{display:flex;justify-content:center;gap:10px;margin-bottom:18px;}\n.qq-auth .reg-step{width:30px;height:30px;border-radius:50%;background:#f3f4f6;color:#9ca3af;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;}\n.qq-auth .reg-step.active{background:#7c3aed;color:#fff;}\n.qq-auth .reg-step.done{background:#a78bfa;color:#fff;}\n.qq-auth .reg-step-title{text-align:center;font-size:18px;font-weight:700;color:#111;margin-bottom:18px;}\n.qq-auth .auth-fields{display:flex;flex-direction:column;gap:12px;}\n.qq-auth .auth-field{display:flex;flex-direction:column;gap:6px;}\n.qq-auth .auth-field > span{font-size:13px;color:#6b7280;font-weight:500;}\n.qq-auth .auth-field input[type=\"text\"],.qq-auth .auth-field input[type=\"password\"],.qq-auth .auth-field input:not([type]){border:1.5px solid #e5e7eb;border-radius:10px;padding:11px 13px;font-size:14px;outline:none;transition:border-color .2s;background:#fff;}\n.qq-auth .auth-field input:focus{border-color:#a78bfa;}\n.qq-auth .auth-error{color:#ef4444;font-size:13px;}\n.qq-auth .reg-nav{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;}\n.qq-auth .ob-btn{padding:10px 22px;border-radius:10px;border:1.5px solid #e5e7eb;background:#fff;cursor:pointer;font-size:14px;}\n.qq-auth .ob-btn.primary{background:linear-gradient(135deg,#8b5cf6,#7c3aed);color:#fff;border:none;font-weight:600;}\n.qq-auth .auth-gender-row{display:flex;gap:14px;}\n.qq-auth .auth-gender{display:flex;align-items:center;gap:6px;cursor:pointer;}\n.qq-auth .reg-code-row{display:flex;gap:10px;}\n.qq-auth .reg-code-input{flex:1;}\n.qq-auth .reg-code-btn{padding:8px 14px;border-radius:8px;border:1.5px solid #a78bfa;background:#fff;color:#7c3aed;cursor:pointer;font-size:13px;white-space:nowrap;}\n.qq-auth .reg-code-btn:disabled{opacity:.5;cursor:not-allowed;}\n.qq-auth .reg-code-display{font-size:12px;color:#6b7280;background:#f5f3ff;padding:8px 12px;border-radius:8px;}\n@media (max-width:720px){.qq-brand{display:none;}.qq-panel{padding:24px;}}\n";
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function qqMi(name) {
+    return '<img class="qq-mi" src="/assets/vendor/material-icons/' + name + '.svg" alt="">';
+  }
+  function qqAppVersion() {
+    try { return (window.shenjuApp && window.shenjuApp.version) || "0.0.1"; } catch (e) { return "0.0.1"; }
+  }
   function authHtml() {
+    injectQQAuthStyles();
     const tab = state.authTab;
-    let html = '<div class="auth-wrap">';
-    html += '<div class="auth-card' + (tab === "register" ? " wide" : "") + '">';
-    html += '<div class="auth-logo">深聚</div>';
-    html += '<div class="auth-slogan">' + esc(T("slogan")) + "</div>";
-    html += '<div class="auth-tabs">';
-    html += '<button class="auth-tab' + (tab === "login" ? " active" : "") + '" data-action="auth-tab" data-tab="login">' + esc(T("login")) + "</button>";
-    html += '<button class="auth-tab' + (tab === "register" ? " active" : "") + '" data-action="auth-tab" data-tab="register">' + esc(T("register")) + "</button>";
-    html += "</div>";
+    let html = '<div class="qq-auth">';
+    html += '<div class="qq-brand"><div class="qq-brand-bg"></div><div class="qq-brand-inner">';
+    html += '<div>';
+    html += '<div class="qq-logo-mark">深</div>';
+    html += '<div class="qq-brand-name">深聚</div>';
+    html += '<div class="qq-brand-slogan">' + esc(T("slogan")) + '</div>';
+    html += '<div class="qq-brand-feats">';
+    html += '<div class="qq-feat">' + qqMi("folder-docs") + '<span>云端协作 · 文件与文档</span></div>';
+    html += '<div class="qq-feat">' + qqMi("robot") + '<span>AI 助手 · 智能对话</span></div>';
+    html += '<div class="qq-feat">' + qqMi("audio") + '<span>本地音乐库 · 高清播放</span></div>';
+    html += '</div>';
+    html += '</div>';
+    html += '<div class="qq-brand-foot">v' + esc(qqAppVersion()) + ' · 让每一次相聚更深</div>';
+    html += '</div></div>';
+    html += '<div class="qq-panel"><div class="qq-panel-inner">';
+    html += '<div class="qq-tabs">';
+    html += '<button class="qq-tab' + (tab === "login" ? " active" : "") + '" data-action="auth-tab" data-tab="login">' + esc(T("login")) + '</button>';
+    html += '<button class="qq-tab' + (tab === "register" ? " active" : "") + '" data-action="auth-tab" data-tab="register">' + esc(T("register")) + '</button>';
+    html += '</div>';
     if (tab === "register") {
-      html += mobileRegisterHtml();
+      html += '<div class="qq-register">' + mobileRegisterHtml() + '</div>';
     } else {
-      html += '<div class="auth-fields">';
-      html += '<label class="auth-field"><span>' + esc(T("shenjuNo")) + '</span><input id="authUser" autocomplete="username" placeholder="' + esc(T("shenjuNoPh")) + '" value="' + esc(state.authUsername || "") + '"></label>';
-      html += '<label class="auth-field"><span>' + esc(T("password")) + '</span><input id="authPass" type="password" autocomplete="current-password" placeholder="' + esc(T("passwordPh")) + '"></label>';
-      html += "</div>";
+      html += '<div class="qq-avatar">' + esc((state.authUsername || "?").slice(0, 1)) + '</div>';
+      html += '<div class="qq-fields">';
+      html += '<label class="qq-field"><span class="qq-ico">' + qqMi("key") + '</span><input id="authUser" autocomplete="username" placeholder="' + esc(T("shenjuNoPh")) + '" value="' + esc(state.authUsername || "") + '"></label>';
+      html += '<label class="qq-field"><span class="qq-ico">' + qqMi("lock") + '</span><input id="authPass" type="password" autocomplete="current-password" placeholder="' + esc(T("passwordPh")) + '"></label>';
+      html += '</div>';
+      if (state.authError) html += '<div class="qq-error">' + esc(errText(state.authError)) + '</div>';
+      else html += '<div class="qq-error"></div>';
+      html += '<button class="qq-submit" data-action="auth-submit"' + (state.authBusy ? " disabled" : "") + '>' + (state.authBusy ? esc(T("busy")) : esc(T("login"))) + '</button>';
+      html += '<div class="qq-links">';
+      html += '<a data-action="auth-tab" data-tab="register">注册账号</a>';
+      html += '<a data-action="auth-tab" data-tab="register">忘记密码</a>';
+      html += '</div>';
+      html += '<div class="qq-third"><span>其他登录方式</span><div class="qq-third-icons">';
+      html += '<button class="qq-third-btn" title="微信登录">微</button>';
+      html += '<button class="qq-third-btn" title="QQ 登录">Q</button>';
+      html += '</div></div>';
     }
-    const mobileReg = tab === "register";
-    if (state.authError && !mobileReg) html += '<div class="auth-error">' + esc(errText(state.authError)) + "</div>";
-    if (!mobileReg) {
-      html += '<button class="auth-submit" data-action="auth-submit"' + (state.authBusy ? " disabled" : "") + ">" + (state.authBusy ? esc(T("busy")) : tab === "login" ? esc(T("login")) : esc(T("registerEnter"))) + "</button>";
-      html += '<div class="auth-hint">' + esc(tab === "register" ? T("hintSignature") : T("hintLogin")) + "</div>";
-    }
-    html += "</div></div>";
+    html += '</div></div></div>';
     return html;
   }
 

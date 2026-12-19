@@ -37,3 +37,9 @@ _patch*.py
 patch_*.js
 patch_*.py
 fix_*.py
+# 调试与补丁脚本（不入库）
+_*
+apply-patch.js
+inspect-docx.js
+patch-office-full.js
+

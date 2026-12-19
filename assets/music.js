@@ -57,6 +57,8 @@
     ["queue", "library", "history", "recommend", "results", "playlists", "liked", "recent", "lyrics", "works"].forEach(function (k) {
       if (!Array.isArray(m[k])) m[k] = [];
     });
+    if (!m.loading || typeof m.loading !== "object") m.loading = { library: false, recommend: false, history: false, works: false };
+    if (!("authorized" in m)) m.authorized = false;
     if (!m.settings) m.settings = defaults().settings;
     if (!m.karaoke) m.karaoke = { active: false, vocalOn: false, score: 0, lineScore: 0, total: 0, count: 0, lineTotal: 0, lineCount: 0, finalScore: 0, micReady: false, shareOpen: false, friends: [], sending: false };
     if (typeof m.mvAvailable !== "boolean") { m.mvAvailable = false; m.mvUrl = ""; m.mvLoading = false; m.mvPlaying = false; m.mvError = ""; }
@@ -1457,6 +1459,7 @@
     if (m.karaoke && m.karaoke.shareOpen) h += shareFriendHtml();
     if (m.shareOpen) h += shareShortHtml();
     if (m.workSave) h += saveWorkHtml();
+    if (m.auth && m.auth.open) h += authHtml();
     h += "</div>";
     return h;
   }
@@ -2111,6 +2114,7 @@
         const v = ds.d === "reset" ? 1 : (m.speed || 1) + parseFloat(ds.d); m.speed = Math.max(0.5, Math.min(2, v));
         if (audio) audio.playbackRate = m.speed; persist(); toast("播放速度 " + m.speed.toFixed(2) + "x"); render(); break;
       }
+      case "music-auth-submit": { submitAuth(); break; }
     }
   }
 
@@ -2155,6 +2159,10 @@
   function bindKeys() {
     document.addEventListener("keydown", function (e) {
       const m = M();
+      if (m.auth && m.auth.open) {
+        if (e.key === "Enter" && (e.target.id === "kamAuthPass" || e.target.id === "kamAuthUser")) { submitAuth(); e.preventDefault(); }
+        return;
+      }
       if (e.key === "Escape" && m.fullscreen) { toggleFullscreen(); e.preventDefault(); return; }
       if (e.key === " " && !/input|textarea/i.test((e.target.tagName || ""))) { togglePlay(); render(); e.preventDefault(); return; }
       if (e.key === "ArrowRight" && (e.ctrlKey || e.metaKey)) { next(); e.preventDefault(); return; }
@@ -2173,13 +2181,103 @@
       m.menuOpen = false; render();
     });
   }
-  /* ===================== 启动 ===================== */
-  function ensureCatalog() {
-    restore();
+
+﻿  /* ===================== 音乐授权（重建） ===================== */
+  let _authStarting = false;
+
+  function authUser() {
+    return state.user || (window.SJ && SJ.state && SJ.state.user) || null;
+  }
+
+  function injectAuthStyles() {
+    if (document.getElementById("kam-auth-styles")) return;
+    const css = ".kam-auth-tip{font-size:12px;color:#6F7A93;line-height:1.7;padding:12px 18px 2px;}.kam-auth-user{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#F5F7FB;border-radius:10px;margin:6px 18px 2px;}.kam-auth-user .ka-av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#0462EE,#3B82F6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex:0 0 36px;}.kam-auth-user .ka-meta{min-width:0;flex:1;}.kam-auth-user .ka-n{font-size:14px;font-weight:700;color:#13213B;}.kam-auth-user .ka-s{font-size:11px;color:#8B93A7;margin-top:2px;}.kam-auth-row{padding:8px 18px;}.kam-auth-row label{display:block;font-size:12px;color:#5A6478;margin-bottom:6px;font-weight:600;}.kam-auth-row input{width:100%;height:42px;border:1px solid #E3E8F0;border-radius:10px;padding:0 12px;font-size:14px;color:#13213B;outline:none;box-sizing:border-box;background:#fff;}.kam-auth-row input:focus{border-color:#0462EE;box-shadow:0 0 0 3px rgba(4,98,238,.12);}.kam-auth-err{padding:0 18px;min-height:16px;font-size:12px;color:#E5484D;}.kam-auth-foot{display:flex;gap:10px;padding:12px 18px 16px;}.kam-auth-foot button{flex:1;height:44px;border-radius:10px;border:none;background:#0462EE;color:#fff;font-size:14px;font-weight:700;cursor:pointer;}.kam-auth-foot button:hover{background:#0353cc;}.kam-auth-foot button:disabled{opacity:.6;cursor:not-allowed;}";
+    const st = document.createElement("style"); st.id = "kam-auth-styles"; st.textContent = css; document.head.appendChild(st);
+  }
+
+  async function checkAuthorized() {
     const m = M();
+    if (m.authorized) return true;
+    try {
+      const b = await fetch("/api/bootstrap", { credentials: "include", cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; });
+      if (b && b.user) {
+        state.user = b.user;
+        if (b.prefs && b.prefs.music && b.prefs.music.authorized) { m.authorized = { at: Date.now() }; m.auth = null; return true; }
+      }
+    } catch (e) {}
+    m.auth = { open: true, error: "", saving: false };
+    render();
+    return false;
+  }
+
+  function startMusicAfterAuth() {
+    if (_authStarting) return;
+    _authStarting = true;
     loadRecommend();
     loadLibrary();
     handleDeepLink();
+  }
+
+  function authHtml() {
+    const m = M(); const a = m.auth || {}; const u = authUser();
+    const nick = u ? (u.nickname || u.name || u.username || "深聚用户") : "";
+    const initial = nick ? String(nick).slice(0, 1).toUpperCase() : "U";
+    const shenjuNo = u ? (u.username || u.shenjuNo || "") : "";
+    const h = [];
+    h.push('<div class="kfr-mask"><div class="kfr-box">');
+    h.push('<div class="kfr-head"><b>音乐服务授权</b></div>');
+    h.push('<div class="kam-auth-tip">深聚音乐由酷狗正版音源提供支持。为保障音源服务合规使用，首次进入需验证您的深聚账号，验证通过后长期有效，无需重复授权。</div>');
+    if (u) {
+      h.push('<div class="kam-auth-user"><div class="ka-av">' + esc(initial) + '</div><div class="ka-meta"><div class="ka-n">' + esc(nick) + '</div><div class="ka-s">深聚号：' + esc(shenjuNo) + '</div></div></div>');
+      h.push('<div class="kam-auth-row"><label>登录密码</label><input id="kamAuthPass" type="password" autocomplete="current-password" placeholder="请输入深聚登录密码以完成授权" /></div>');
+    } else {
+      h.push('<div class="kam-auth-row"><label>深聚号</label><input id="kamAuthUser" type="text" autocomplete="username" placeholder="请输入深聚号" /></div>');
+      h.push('<div class="kam-auth-row"><label>登录密码</label><input id="kamAuthPass" type="password" autocomplete="current-password" placeholder="登录后将自动完成音乐授权" /></div>');
+    }
+    h.push('<div class="kam-auth-err">' + (a.error ? esc(a.error) : "") + '</div>');
+    h.push('<div class="kam-auth-foot"><button data-action="music-auth-submit" ' + (a.saving ? "disabled" : "") + '>' + (a.saving ? "授权中…" : "一键授权") + '</button></div>');
+    h.push('</div></div>');
+    return h.join("");
+  }
+
+  async function submitAuth() {
+    const m = M();
+    if (!m.auth) m.auth = { open: true, error: "", saving: false };
+    const a = m.auth;
+    const passEl = document.getElementById("kamAuthPass");
+    const password = passEl ? String(passEl.value || "") : "";
+    const user = authUser();
+    let username = "";
+    if (!user) { const ue = document.getElementById("kamAuthUser"); username = ue ? String(ue.value || "").trim() : ""; }
+    if (!user && !username) { a.error = "请输入深聚号"; render(); return; }
+    if (!password) { a.error = "请输入登录密码"; render(); return; }
+    a.saving = true; a.error = ""; render();
+    try {
+      if (!user) {
+        const lr = await fetch("/api/login", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username, password: password }) }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, data: j }; }); });
+        if (!lr.ok) throw new Error((lr.data && lr.data.error) || "登录失败，请检查深聚号与密码");
+        state.user = lr.data.user || null;
+      }
+      const r = await fetch("/api/music/auth", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: password }) }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, data: j }; }); });
+      if (!r.ok) throw new Error((r.data && r.data.error) || "授权失败");
+      m.authorized = { at: Date.now(), by: (authUser() || {}).id || "" };
+      m.auth = null;
+      render();
+      toast("授权成功，欢迎使用深聚音乐");
+      startMusicAfterAuth();
+    } catch (e) {
+      a.saving = false;
+      a.error = (e && e.message) ? e.message : "授权失败，请重试";
+      render();
+    }
+  }
+
+  /* ===================== 启动 ===================== */
+  async function ensureCatalog() {
+    restore();
+    const ok = await checkAuthorized();
+    if (!ok) return;
+    startMusicAfterAuth();
   }
 
   function embedHtml() {
@@ -2207,7 +2305,7 @@
     toggleFullscreen: toggleFullscreen
   };
 
-  injectKamStyles(); injectMvStyles(); injectMobileStyles(); injectKugouMobileStyles();
+  injectKamStyles(); injectMvStyles(); injectMobileStyles(); injectKugouMobileStyles(); injectAuthStyles();
   startPaintLoop();
   bindPointer();
   bindKeys();

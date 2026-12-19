@@ -320859,6 +320859,7 @@ function initializeEditor(fileArrayBuffer) {
           debug(`SuperDoc error: ${error.message || error}`);
         }
       });
+      try{window.__superdocEditor=editor;}catch(e){}
       debug("SuperDoc init complete");
     } catch (constructorError) {
       debug(`SuperDoc constructor failed: ${constructorError.message}`);
