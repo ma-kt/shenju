@@ -1,79 +1,79 @@
-﻿{
-    "name":  "shenju",
-    "version":  "0.0.4",
-    "private":  true,
-    "description":  "深聚桌面客户端：社交 / 音乐 / 办公，双击 docx 用内嵌编辑器打开",
-    "main":  "desktop-app/main.js",
-    "scripts":  {
-                    "start":  "node server.js",
-                    "app":  "electron .",
-                    "dist":  "electron-builder --win"
-                },
-    "engines":  {
-                    "node":  "\u003e=18"
-                },
-    "productName":  "深聚",
-    "devDependencies":  {
-                            "electron":  "^33.2.0",
-                            "electron-builder":  "^25.1.8",
-                            "png-to-ico":  "^3.0.2",
-                            "sharp":  "^0.35.6"
-                        },
-    "build":  {
-                  "appId":  "com.shenju.desktop",
-                  "productName":  "深聚",
-                  "directories":  {
-                                      "output":  "D:\\shenju-dist"
-                                  },
-                  "files":  [
-                                "desktop-app/**/*",
-                                "server.js",
-                                "mini.js",
-                                "dev.js",
-                                "assets/**/*",
-                                "package.json"
-                            ],
-                  "asar":  true,
-                  "win":  {
-                              "target":  [
-                                             "nsis"
-                                         ],
-                              "signAndEditExecutable":  false,
-                              "icon":  "build/icon.ico"
-                          },
-                  "nsis":  {
-                               "oneClick":  false,
-                               "perMachine":  false,
-                               "allowToChangeInstallationDirectory":  true,
-                               "createDesktopShortcut":  true,
-                               "createStartMenuShortcut":  true,
-                               "shortcutName":  "深聚",
-                               "installerIcon":  "build/icon.ico",
-                               "uninstallerIcon":  "build/icon.ico",
-                               "installerHeaderIcon":  "build/icon.ico",
-                               "include":  "build/installer.nsh",
-                               "artifactName":  "shenju-setup-${version}.${ext}"
-                           },
-                  "fileAssociations":  [
-                                           {
-                                               "ext":  "docx",
-                                               "name":  "ShenjuDocument",
-                                               "description":  "Word 文档 - 深聚内嵌编辑器打开",
-                                               "mimeType":  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                           }
-                                       ],
-                  "icon":  "build/icon.ico",
-                  "publish":  [
-                                  {
-                                      "provider":  "github",
-                                      "owner":  "ma-kt",
-                                      "repo":  "shenju",
-                                      "releaseType":  "release",
-                                      "vPrefixedTagName":  true
-                                  }
-                              ]
-              },
-    "dependencies":  {
-                         "electron-updater":  "^6.8.11"
-                     }
+{
+  "name": "shenju",
+  "version": "0.0.4",
+  "private": true,
+  "description": "深聚桌面客户端：社交 / 音乐 / 办公，双击 docx 用内嵌编辑器打开",
+  "main": "desktop-app/main.js",
+  "scripts": {
+    "start": "node server.js",
+    "app": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "productName": "深聚",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.6"
+  },
+  "build": {
+    "appId": "com.shenju.desktop",
+    "productName": "深聚",
+    "directories": {
+      "output": "D:\\shenju-dist"
+    },
+    "files": [
+      "desktop-app/**/*",
+      "server.js",
+      "mini.js",
+      "dev.js",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false,
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "深聚",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "include": "build/installer.nsh",
+      "artifactName": "shenju-setup-${version}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": "docx",
+        "name": "ShenjuDocument",
+        "description": "Word 文档 - 深聚内嵌编辑器打开",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      }
+    ],
+    "icon": "build/icon.ico",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ma-kt",
+        "repo": "shenju",
+        "releaseType": "release",
+        "vPrefixedTagName": true
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }
