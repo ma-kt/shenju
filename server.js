@@ -1,4 +1,4 @@
-﻿/* ---------- 全局异常兜底：单个请求错误不得拖垮整个服务 ---------- */
+/* ---------- 全局异常兜底：单个请求错误不得拖垮整个服务 ---------- */
 process.on("uncaughtException", function (err) {
   try { console.error("[uncaughtException]", err && err.stack ? err.stack : err); } catch (e) {}
 });
@@ -21,6 +21,8 @@ const ASSET_DIR = path.join(ROOT, "assets");
 const DATA_ROOT = process.env.SHENJU_DATA_DIR ? path.resolve(process.env.SHENJU_DATA_DIR) : ROOT;
 const REC_DIR = path.join(DATA_ROOT, "recordings");
 fs.mkdirSync(REC_DIR, { recursive: true });
+const CLOUD_DIR = path.join(DATA_ROOT, "cloud");
+fs.mkdirSync(CLOUD_DIR, { recursive: true });
 const OFFICE_DIR = path.join(DATA_ROOT, "data", "office");
 fs.mkdirSync(OFFICE_DIR, { recursive: true });
 const APK_FILE = process.env.SHENJU_APK || path.join(ROOT, "..", "..", "download", "shenju.apk");
@@ -32,7 +34,7 @@ const COLORS = ["#8b5cf6", "#5b8def", "#00a8a8", "#e17055", "#f0932b", "#6ab04c"
 const SERVER_START = Date.now();
 const APP_VERSION2 = "0.0.2";
 function emptyDb() {
-  return { users: [], guilds: [], messages: {}, dmConvs: [], dms: {}, sessions: {}, voice: {}, reads: {}, posts: {}, groupBans: {}, mutes: {}, auditLogs: [], transactions: [], redpackets: [], behaviorLogs: [], recordings: [], shenjuCounter: 0, shenjuDate: "", config: {}, dev: {}, shortlinks: [], officeDocs: [] };
+  return { users: [], guilds: [], messages: {}, dmConvs: [], dms: {}, sessions: {}, voice: {}, reads: {}, posts: {}, groupBans: {}, mutes: {}, auditLogs: [], transactions: [], redpackets: [], behaviorLogs: [], recordings: [], shenjuCounter: 0, shenjuDate: "", config: {}, dev: {}, shortlinks: [], officeDocs: [], cloudFiles: [], community: [] };
 }
 function defaultConfig() {
   return {
@@ -87,9 +89,67 @@ function ensureDevFields() {
   });
   if (dirty) { try { save(); } catch (e) {} }
 }
-function ensureAllFields() { ensureRootUser(); ensureWalletFields(); ensureDevFields(); ensureOfficeFields(); }
+function ensureVipFields() {
+  let dirty = false;
+  (db.users || []).forEach(function (u) {
+    if (typeof u.vipPermLevel !== "number") { u.vipPermLevel = 0; dirty = true; }
+    if (typeof u.vipSubLevel !== "number") { u.vipSubLevel = 0; dirty = true; }
+    if (typeof u.vipSubExpiry !== "number") { u.vipSubExpiry = 0; dirty = true; }
+    if (typeof u.cloudSpace !== "number") { u.cloudSpace = 0; dirty = true; }
+    if (typeof u.cloudBytes !== "number") { u.cloudBytes = Math.round((Number(u.cloudSpace) || 0) * CLOUD_UNIT_BYTES.GB); dirty = true; }
+    if (typeof u.defaultPayMethod !== "string") { u.defaultPayMethod = "points"; dirty = true; }
+  });
+  if (dirty) { try { save(); } catch (e) {} }
+}
+function ensureAllFields() { ensureRootUser(); ensureWalletFields(); ensureDevFields(); ensureVipFields(); ensureOfficeFields(); }
 function ensureOfficeFields() { if (!Array.isArray(db.officeDocs)) { db.officeDocs = []; try { save(); } catch (e) {} } }
 ensureAllFields();
+// ===== VIP / SVIP 会员与云盘永久空间 =====
+const VIP_BASE_SPACE_GB = 10;
+const VIP_PRICE_PER_GB = 100;
+const VIP_DISCOUNT = { normal: 0.9, vip: 0.85, svip: 0.8 };
+const VIP_PLANS = {
+  vip_month: { level: 1, days: 30, price: 300, label: "VIP 月卡", perm: false },
+  vip_year:  { level: 1, days: 365, price: 3000, label: "VIP 年卡", perm: false },
+  vip_perm:  { level: 1, days: 0, price: 9800, label: "VIP 永久", perm: true },
+  svip_month:{ level: 2, days: 30, price: 600, label: "SVIP 月卡", perm: false },
+  svip_year: { level: 2, days: 365, price: 6000, label: "SVIP 年卡", perm: false },
+  svip_perm: { level: 2, days: 0, price: 19800, label: "SVIP 永久", perm: true }
+};
+function vipEffective(u) {
+  if (!u) return 0;
+  let lvl = Number(u.vipPermLevel) || 0;
+  if ((Number(u.vipSubExpiry) || 0) > Date.now()) lvl = Math.max(lvl, Number(u.vipSubLevel) || 0);
+  return lvl;
+}
+function vipDiscountOf(u) {
+  const lvl = vipEffective(u);
+  return lvl >= 2 ? VIP_DISCOUNT.svip : lvl >= 1 ? VIP_DISCOUNT.vip : VIP_DISCOUNT.normal;
+}
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+const CLOUD_UNIT_BYTES = { MB: 1048576, GB: 1073741824, TB: 1099511627776 };
+const CLOUD_MAX_BYTES = CLOUD_UNIT_BYTES.TB * 1024;
+function cloudBytesOf(amount, unit) {
+  const u = String(unit || "GB").toUpperCase();
+  const factor = CLOUD_UNIT_BYTES[u] || CLOUD_UNIT_BYTES.GB;
+  return Math.max(0, Math.round(Number(amount) * factor));
+}
+function cloudGbEquiv(bytes) { return (Number(bytes) || 0) / CLOUD_UNIT_BYTES.GB; }
+function cloudUserBytes(u) { return typeof (u && u.cloudBytes) === "number" ? u.cloudBytes : Math.round((Number(u && u.cloudSpace) || 0) * CLOUD_UNIT_BYTES.GB); }
+function cloudTotalBytes(u) { return VIP_BASE_SPACE_GB * CLOUD_UNIT_BYTES.GB + cloudUserBytes(u); }
+const PAY_METHODS = [
+  { id: "points", name: "深聚积分", enabled: true, isDefault: true },
+  { id: "wechat", name: "微信支付", enabled: false, isDefault: false },
+  { id: "alipay", name: "支付宝", enabled: false, isDefault: false }
+];
+function payMethodList(user) {
+  const def = user && user.defaultPayMethod ? String(user.defaultPayMethod) : "points";
+  return PAY_METHODS.map(function (m) { return { id: m.id, name: m.name, enabled: m.enabled, isDefault: m.enabled && def === m.id }; });
+}
+function vipCloudPrice(gb, u) {
+  const raw = Number(gb) * VIP_PRICE_PER_GB * vipDiscountOf(u);
+  return Math.max(0.01, round2(raw));
+}
 // ===== Backblaze B2 云端持久化（录像归档 + 数据库备份，容器重启不丢）=====
 const https = require("https");
 const B2_KEY_ID = String(process.env.B2_KEY_ID || "");
@@ -463,6 +523,10 @@ function publicUser(u) {
     isRoot: u.isRoot === true,
     isBanned: u.isBanned === true,
     points: u.points || 0,
+    vipLevel: vipEffective(u),
+    vipExpiry: u.vipSubExpiry || 0,
+    vipPermanent: (u.vipPermLevel || 0) > 0,
+    cloudSpace: u.cloudSpace || 0,
     devEnabled: u.devEnabled === true,
     paySet: u.paySet === true,
     isGuest: u.isGuest === true
@@ -2303,16 +2367,16 @@ function fetchCoverBuffer(u) {
     const payPwd = String(body.payPassword || "");
     if (!payVerify(me, payPwd)) return fail(res, "支付密码不正确", 403);
     const to = String(body.to || "").trim();
-    const amount = Math.floor(Number(body.amount) || 0);
+    const amount = round2(Number(body.amount) || 0);
     const note = String(body.note || "").slice(0, 80);
-    if (amount < 1) return fail(res, "转账金额至少为 1 积分");
+    if (amount < 0.01) return fail(res, "转账金额至少为 0.01 积分");
     const target = userByNoOrId(to);
     if (!target) return fail(res, "收款方不存在", 404);
     if (target.id === me.id) return fail(res, "不能给自己转账");
     if ((me.points || 0) < amount) return fail(res, "积分余额不足", 400);
     const ts = Date.now();
-    me.points = (me.points || 0) - amount;
-    target.points = (target.points || 0) + amount;
+    me.points = round2((me.points || 0) - amount);
+    target.points = round2((target.points || 0) + amount);
     db.transactions.push({ id: uid("tx"), type: "transfer_out", userId: me.id, counterpartyId: target.id, counterpartyName: target.nickname, amount: -amount, balanceAfter: me.points, note: note, createdAt: ts });
     db.transactions.push({ id: uid("tx"), type: "transfer_in", userId: target.id, counterpartyId: me.id, counterpartyName: me.nickname, amount: amount, balanceAfter: target.points, note: note, createdAt: ts });
     save();
@@ -2326,6 +2390,145 @@ function fetchCoverBuffer(u) {
     const all = (db.transactions || []).filter(function (t) { return t.userId === me.id; }).slice().reverse();
     const start = (page - 1) * size;
     return sendJson(res, 200, { transactions: all.slice(start, start + size), total: all.length, page: page, size: size });
+  }
+  if (pathname === "/api/vip" && req.method === "GET") {
+    const lvl = vipEffective(me);
+    const subActive = (Number(me.vipSubExpiry) || 0) > Date.now();
+    const permLvl = Number(me.vipPermLevel) || 0;
+    const plans = {};
+    Object.keys(VIP_PLANS).forEach(function (k) {
+      const p = VIP_PLANS[k];
+      plans[k] = { level: p.level, days: p.days, price: p.price, label: p.label, perm: p.perm === true };
+    });
+    return sendJson(res, 200, {
+      vipLevel: lvl,
+      vipLabel: lvl >= 2 ? "SVIP" : lvl >= 1 ? "VIP" : "普通用户",
+      vipExpiry: me.vipSubExpiry || 0,
+      vipSubActive: subActive,
+      vipSubLevel: me.vipSubLevel || 0,
+      vipPermLevel: permLvl,
+      vipPermanent: permLvl > 0,
+      balance: round2(me.points || 0),
+      baseSpaceGb: VIP_BASE_SPACE_GB,
+      cloudBytes: cloudUserBytes(me),
+      cloudSpace: round2(cloudGbEquiv(cloudUserBytes(me))),
+      totalBytes: cloudTotalBytes(me),
+      totalSpaceGb: round2(cloudGbEquiv(cloudTotalBytes(me))),
+      pricePerGb: VIP_PRICE_PER_GB,
+      discount: vipDiscountOf(me),
+      plans: plans
+    });
+  }
+  if (pathname === "/api/vip/buy" && req.method === "POST") {
+    const body = await readBody(req);
+    const key = String(body.plan || "");
+    const plan = VIP_PLANS[key];
+    if (!plan) return fail(res, "套餐不存在", 400);
+    const price = Number(plan.price) || 0;
+    if ((me.points || 0) < price) return fail(res, "积分余额不足，无法开通", 400);
+    const now = Date.now();
+    me.points = round2((me.points || 0) - price);
+    if (plan.perm) {
+      me.vipPermLevel = Math.max(Number(me.vipPermLevel) || 0, plan.level);
+    } else {
+      const curActive = vipEffective(me);
+      let base = now;
+      if ((Number(me.vipSubExpiry) || 0) > now && (Number(me.vipSubLevel) || 0) === plan.level) base = Number(me.vipSubExpiry);
+      else if (curActive >= plan.level && (Number(me.vipSubExpiry) || 0) > now) base = Number(me.vipSubExpiry);
+      me.vipSubLevel = Math.max(Number(me.vipSubLevel) || 0, plan.level);
+      me.vipSubExpiry = base + plan.days * 86400000;
+    }
+    db.transactions.push({ id: uid("tx"), type: "vip_buy", userId: me.id, counterpartyId: "", counterpartyName: "系统", amount: -price, balanceAfter: me.points, note: "开通 " + plan.label, createdAt: now });
+    save();
+    auditLog(me.id, "", "vip_buy", "开通 " + plan.label + "，消耗 " + price + " 积分");
+    return sendJson(res, 200, { balance: me.points, vipLevel: vipEffective(me), vipExpiry: me.vipSubExpiry || 0, vipPermLevel: me.vipPermLevel || 0, vipPermanent: (me.vipPermLevel || 0) > 0 });
+  }
+  if (pathname === "/api/cloud/buy" && req.method === "POST") {
+    const body = await readBody(req);
+    let bytes = 0;
+    if (body.amount !== undefined && body.amount !== null && body.amount !== "") {
+      bytes = cloudBytesOf(body.amount, body.unit);
+    } else {
+      const gb = Math.floor(Number(body.gb) || 0);
+      if (gb < 1) return fail(res, "购买容量至少 1 GB", 400);
+      bytes = cloudBytesOf(gb, "GB");
+    }
+    if (bytes < CLOUD_UNIT_BYTES.MB) return fail(res, "购买容量至少 1 MB", 400);
+    if (bytes > CLOUD_MAX_BYTES) return fail(res, "单次购买容量过大", 400);
+    const gbEquiv = cloudGbEquiv(bytes);
+    const price = vipCloudPrice(gbEquiv, me);
+    if ((me.points || 0) < price) return fail(res, "积分余额不足，无法购买", 400);
+    const now = Date.now();
+    me.points = round2((me.points || 0) - price);
+    me.cloudBytes = cloudUserBytes(me) + bytes;
+    me.cloudSpace = round2(cloudGbEquiv(me.cloudBytes));
+    db.transactions.push({ id: uid("tx"), type: "cloud_space_buy", userId: me.id, counterpartyId: "", counterpartyName: "系统", amount: -price, balanceAfter: me.points, note: "购买 " + gbEquiv.toFixed(3) + "GB 永久云空间", createdAt: now });
+    save();
+    auditLog(me.id, "", "cloud_buy", "购买 " + gbEquiv.toFixed(3) + "GB 永久云空间，消耗 " + price + " 积分");
+    return sendJson(res, 200, { balance: round2(me.points), cloudBytes: me.cloudBytes, cloudSpace: round2(cloudGbEquiv(me.cloudBytes)), totalBytes: cloudTotalBytes(me), totalSpaceGb: round2(cloudGbEquiv(cloudTotalBytes(me))), discount: vipDiscountOf(me), price: price });
+  }
+  if (pathname === "/api/cloud/files" && req.method === "GET") {
+    if (!Array.isArray(db.cloudFiles)) db.cloudFiles = [];
+    const files = db.cloudFiles.filter(function (f) { return f.userId === me.id; }).slice().sort(function (a, b) { return (b.uploadedAt || 0) - (a.uploadedAt || 0); });
+    const used = files.reduce(function (s, f) { return s + (Number(f.size) || 0); }, 0);
+    const total = cloudTotalBytes(me);
+    return sendJson(res, 200, {
+      files: files.map(function (f) { return { id: f.id, name: f.name, size: Number(f.size) || 0, type: f.type || "", uploadedAt: f.uploadedAt || 0 }; }),
+      usedBytes: used,
+      totalBytes: total,
+      baseSpaceGb: VIP_BASE_SPACE_GB,
+      cloudBytes: cloudUserBytes(me),
+      cloudSpace: round2(cloudGbEquiv(cloudUserBytes(me))),
+      totalSpaceGb: round2(cloudGbEquiv(total))
+    });
+  }
+  if (pathname === "/api/cloud/upload" && req.method === "POST") {
+    const q = new URL(req.url, "http://localhost").searchParams;
+    const rawName = String(q.get("name") || "");
+    const name = (rawName ? decodeURIComponent(rawName) : ("file_" + Date.now())).slice(0, 200) || ("file_" + Date.now());
+    const type = String(q.get("type") || "").slice(0, 100);
+    return readRaw(req, 2 * 1024 * 1024 * 1024).then(function (buf) {
+      if (!buf || !buf.length) return fail(res, "文件为空", 400);
+      if (!Array.isArray(db.cloudFiles)) db.cloudFiles = [];
+      const files = db.cloudFiles.filter(function (f) { return f.userId === me.id; });
+      const used = files.reduce(function (s, f) { return s + (Number(f.size) || 0); }, 0);
+      const total = cloudTotalBytes(me);
+      if (used + buf.length > total) return fail(res, "云盘空间不足，请先购买扩容", 400);
+      const id = uid("cf");
+      const storedName = id + "_" + Date.now();
+      const dir = path.join(CLOUD_DIR, me.id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, storedName), buf);
+      const rec = { id: id, userId: me.id, name: name, size: buf.length, type: type, storedName: storedName, uploadedAt: Date.now() };
+      db.cloudFiles.push(rec);
+      save();
+      return sendJson(res, 200, { ok: true, file: { id: rec.id, name: rec.name, size: rec.size, type: rec.type, uploadedAt: rec.uploadedAt } });
+    });
+  }
+  if (pathname === "/api/cloud/download" && req.method === "GET") {
+    const q = new URL(req.url, "http://localhost").searchParams;
+    const id = String(q.get("id") || "");
+    if (!Array.isArray(db.cloudFiles)) db.cloudFiles = [];
+    const f = db.cloudFiles.find(function (x) { return x.id === id && x.userId === me.id; });
+    if (!f) return fail(res, "文件不存在", 404);
+    const fp = path.join(CLOUD_DIR, me.id, f.storedName);
+    if (!fs.existsSync(fp)) return fail(res, "文件已丢失", 404);
+    const st = fs.statSync(fp);
+    res.writeHead(200, { "Content-Type": f.type || "application/octet-stream", "Content-Length": st.size, "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(f.name), "Cache-Control": "no-store" });
+    fs.createReadStream(fp).pipe(res);
+    return;
+  }
+  if (pathname === "/api/cloud/delete" && req.method === "POST") {
+    const body = await readBody(req);
+    const id = String(body.id || "");
+    if (!Array.isArray(db.cloudFiles)) db.cloudFiles = [];
+    const idx = db.cloudFiles.findIndex(function (x) { return x.id === id && x.userId === me.id; });
+    if (idx < 0) return fail(res, "文件不存在", 404);
+    const f = db.cloudFiles[idx];
+    try { fs.unlinkSync(path.join(CLOUD_DIR, me.id, f.storedName)); } catch (e) {}
+    db.cloudFiles.splice(idx, 1);
+    save();
+    return sendJson(res, 200, { ok: true });
   }
   if (pathname === "/api/onboarding" && req.method === "POST") {
     const body = await readBody(req);
@@ -2359,7 +2562,7 @@ function fetchCoverBuffer(u) {
     let gift = 0;
     if (firstTime) {
       gift = 1000;
-      me.points = (me.points || 0) + gift;
+      me.points = round2((me.points || 0) + gift);
       db.transactions.push({ id: uid("tx"), type: "gift_in", userId: me.id, counterpartyId: "", counterpartyName: "系统", amount: gift, balanceAfter: me.points, note: "新用户注册赠送积分", createdAt: Date.now() });
       auditLog(me.id, "", "onboard_gift", "完成引导，获赠 " + gift + " 积分");
     }
@@ -2596,6 +2799,46 @@ function fetchCoverBuffer(u) {
     return handleSysAdmin(req, res, pathname, me);
   }  if (pathname.indexOf("/api/dev") === 0) {
     return dev.handle(req, res, pathname, me);
+  }
+  if (pathname === "/api/pay/methods" && req.method === "GET") {
+    return sendJson(res, 200, { defaultMethod: me.defaultPayMethod || "points", methods: payMethodList(me) });
+  }
+  if (pathname === "/api/pay/methods" && req.method === "POST") {
+    const body = await readBody(req);
+    const id = String(body.method || body.id || "").trim();
+    const m = PAY_METHODS.find(function (x) { return x.id === id; });
+    if (!m) return fail(res, "支付方式不存在", 404);
+    if (!m.enabled) return fail(res, "该支付方式暂未开放", 400);
+    me.defaultPayMethod = m.id;
+    save();
+    return sendJson(res, 200, { defaultMethod: me.defaultPayMethod, methods: payMethodList(me) });
+  }
+  if (pathname === "/api/cashier/preview" && req.method === "POST") {
+    const body = await readBody(req);
+    const bizType = String(body.bizType || "");
+    let original = 0, price = 0, label = "", detail = {};
+    const discount = vipDiscountOf(me);
+    if (bizType === "cloud") {
+      const bytes = cloudBytesOf(body.amount, body.unit);
+      if (bytes < CLOUD_UNIT_BYTES.MB) return fail(res, "购买容量至少 1 MB", 400);
+      if (bytes > CLOUD_MAX_BYTES) return fail(res, "单次购买容量过大", 400);
+      const gbEquiv = cloudGbEquiv(bytes);
+      original = round2(gbEquiv * VIP_PRICE_PER_GB);
+      price = vipCloudPrice(gbEquiv, me);
+      label = "购买 " + gbEquiv.toFixed(3) + " GB 永久云空间";
+      detail = { bytes: bytes, gbEquiv: round2(gbEquiv), unit: String(body.unit || "GB").toUpperCase() };
+    } else if (bizType === "vip") {
+      const plan = VIP_PLANS[String(body.planId || "")];
+      if (!plan) return fail(res, "套餐不存在", 404);
+      original = round2(Number(plan.price));
+      price = original;
+      label = plan.label;
+      detail = { planId: body.planId, level: plan.level, days: plan.days, perm: !!plan.perm };
+    } else {
+      return fail(res, "不支持的业务类型", 400);
+    }
+    const balance = round2(me.points || 0);
+    return sendJson(res, 200, { bizType: bizType, label: label, detail: detail, originalPrice: original, price: price, discount: discount, balance: balance, enough: balance >= price, methods: payMethodList(me), defaultMethod: me.defaultPayMethod || "points" });
   }
   if (pathname === "/api/posts" && req.method === "GET") {
     const q = new URL(req.url, "http://localhost").searchParams;
@@ -2923,13 +3166,13 @@ function fetchCoverBuffer(u) {
     if (!target) return fail(res, "收款方不存在", 404);
     if (me.paySet !== true) return fail(res, "请先在钱包设置支付密码", 400);
     if (!payVerify(me, String(body.payPassword || ""))) return fail(res, "支付密码不正确", 403);
-    const amount = Math.floor(Number(body.amount) || 0);
+    const amount = round2(Number(body.amount) || 0);
     const note = String(body.note || "").slice(0, 80);
-    if (amount < 1) return fail(res, "转账金额至少为 1 积分");
+    if (amount < 0.01) return fail(res, "转账金额至少为 0.01 积分");
     if ((me.points || 0) < amount) return fail(res, "积分余额不足", 400);
     const ts = Date.now();
-    me.points = (me.points || 0) - amount;
-    target.points = (target.points || 0) + amount;
+    me.points = round2((me.points || 0) - amount);
+    target.points = round2((target.points || 0) + amount);
     db.transactions.push({ id: uid("tx"), type: "transfer_out", userId: me.id, counterpartyId: target.id, counterpartyName: target.nickname, amount: -amount, balanceAfter: me.points, note: note, createdAt: ts });
     db.transactions.push({ id: uid("tx"), type: "transfer_in", userId: target.id, counterpartyId: me.id, counterpartyName: me.nickname, amount: amount, balanceAfter: target.points, note: note, createdAt: ts });
     const msg = pushMessage("dm", c.id, me.id, "", null, { type: "transfer", meta: { amount: amount, note: note, peerId: target.id, peerName: target.nickname, status: "done" } });
@@ -2948,12 +3191,12 @@ function fetchCoverBuffer(u) {
     if (!target) return fail(res, "对方不存在", 404);
     if (me.paySet !== true) return fail(res, "请先在钱包设置支付密码", 400);
     if (!payVerify(me, String(body.payPassword || ""))) return fail(res, "支付密码不正确", 403);
-    const amount = Math.floor(Number(body.amount) || 0);
+    const amount = round2(Number(body.amount) || 0);
     const note = String(body.note || "").slice(0, 40) || "恭喜发财，大吉大利";
-    if (amount < 1) return fail(res, "红包金额至少为 1 积分");
+    if (amount < 0.01) return fail(res, "红包金额至少为 0.01 积分");
     if ((me.points || 0) < amount) return fail(res, "积分余额不足", 400);
     const ts = Date.now();
-    me.points = (me.points || 0) - amount;
+    me.points = round2((me.points || 0) - amount);
     const msg = pushMessage("dm", c.id, me.id, "", null, { type: "redpacket", meta: { amount: amount, note: note, peerId: target.id, peerName: target.nickname, status: "pending", claimerId: null, claimTs: null } });
     db.redpackets.push({ msgId: msg.id, convId: c.id, senderId: me.id, peerId: target.id, amount: amount, note: note, status: "pending", createdAt: ts });
     db.transactions.push({ id: uid("tx"), type: "transfer_out", userId: me.id, counterpartyId: target.id, counterpartyName: target.nickname, amount: -amount, balanceAfter: me.points, note: "红包（待领取）:" + note, createdAt: ts });
@@ -2977,7 +3220,7 @@ function fetchCoverBuffer(u) {
     rp.status = "claimed";
     rp.claimerId = me.id;
     rp.claimTs = Date.now();
-    if (target) target.points = (target.points || 0) + rp.amount;
+    if (target) target.points = round2((target.points || 0) + rp.amount);
     const loc = locateMessage(msgId);
     if (loc) { loc.list[loc.idx].meta.status = "claimed"; loc.list[loc.idx].meta.claimerId = me.id; loc.list[loc.idx].meta.claimTs = rp.claimTs; }
     db.transactions.push({ id: uid("tx"), type: "transfer_in", userId: me.id, counterpartyId: rp.senderId, counterpartyName: sender ? sender.nickname : "用户", amount: rp.amount, balanceAfter: target ? target.points : 0, note: "领取红包:" + (rp.note || ""), createdAt: Date.now() });
@@ -4062,12 +4305,12 @@ async function handleSysAdmin(req, res, pathname, me) {
     const body = await readBody(req);
     const target = userByNoOrId(rechargeMatch[1]);
     if (!target) return fail(res, "用户不存在", 404);
-    const amount = Math.trunc(Number(body.amount) || 0);
+    const amount = round2(Number(body.amount) || 0);
     if (!Number.isFinite(amount) || amount === 0) return fail(res, "积分数量不合法", 400);
     const reason = String(body.reason || "").slice(0, 80);
     const before = target.points || 0;
-    const after = Math.max(0, before + amount);
-    target.points = after;
+    const after = round2(Math.max(0, before + amount));
+    target.points = round2(after);
     db.transactions.push({ id: uid("tx"), type: amount > 0 ? "recharge" : "deduct", userId: target.id, counterpartyId: me.id, counterpartyName: me.nickname, amount: amount, balanceAfter: after, note: reason || (amount > 0 ? "系统充值" : "系统扣减"), createdAt: Date.now() });
     save();
     auditLog(me.id, "", amount > 0 ? "sys_recharge" : "sys_deduct", (amount > 0 ? "系统充值 " : "系统扣减 ") + Math.abs(amount) + " 积分 给 " + target.nickname + (reason ? "（" + reason + "）" : ""));
@@ -4193,7 +4436,7 @@ function expireRedpackets() {
     rp.status = "refunded";
     const sender = userById(rp.senderId);
     if (sender) {
-      sender.points = (sender.points || 0) + rp.amount;
+      sender.points = round2((sender.points || 0) + rp.amount);
       db.transactions.push({ id: uid("tx"), type: "transfer_in", userId: rp.senderId, counterpartyId: rp.peerId, counterpartyName: sender.nickname, amount: rp.amount, balanceAfter: sender.points, note: "红包超时退回:" + (rp.note || ""), createdAt: now });
     }
     const loc = locateMessage(rp.msgId);

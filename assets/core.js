@@ -2619,7 +2619,7 @@ window.ic = window.ic || function (n) {
 
   function openWallet() {
     state.walletOpen = true;
-    state.wallet = { balance: 0, paySet: false, transactions: [], loading: true, error: "" };
+    state.wallet = { balance: 0, paySet: false, transactions: [], loading: true, error: "", payMethods: [], defaultPayMethod: "points", payMethodsLoading: true };
     state.walletModal = null;
     render();
     loadWallet();
@@ -2639,6 +2639,13 @@ window.ic = window.ic || function (n) {
       state.wallet.error = "";
       if (state.user) state.user.points = d.balance || 0;
       render();
+      state.wallet.payMethodsLoading = true; render();
+      api("GET", "/api/pay/methods").then(function (pm) {
+        state.wallet.payMethods = (pm && pm.methods) || [];
+        state.wallet.defaultPayMethod = (pm && pm.defaultMethod) || "points";
+        state.wallet.payMethodsLoading = false;
+        render();
+      }).catch(function () { state.wallet.payMethods = []; state.wallet.payMethodsLoading = false; render(); });
     }).catch(function (e) {
       state.wallet.loading = false;
       state.wallet.error = e.message || "加载失败";
@@ -2651,7 +2658,7 @@ window.ic = window.ic || function (n) {
     const labels = { transfer_out: "转出", transfer_in: "转入", recharge: "系统充值", deduct: "系统扣减" };
     const label = labels[t.type] || t.type || "交易";
     const who = t.counterpartyName ? " · " + esc(t.counterpartyName) : "";
-    return '<div class="w-tx"><div class="w-tx-l"><b>' + esc(label) + '</b><span>' + esc(t.note || "") + who + '</span><em>' + fullTime(t.createdAt) + '</em></div><div class="w-tx-r ' + cls + '">' + sign + t.amount + "</div></div>";
+    return '<div class="w-tx"><div class="w-tx-l"><b>' + esc(label) + '</b><span>' + esc(t.note || "") + who + '</span><em>' + fullTime(t.createdAt) + '</em></div><div class="w-tx-r ' + cls + '">' + sign + Number(t.amount).toFixed(2) + "</div></div>";
   }
   function walletModalHtml() {
     const m = state.walletModal;
@@ -2680,7 +2687,7 @@ window.ic = window.ic || function (n) {
     const w = state.wallet;
     let html = '<div class="wallet-page">';
     html += '<div class="w-top"><button class="w-back" data-action="wallet-close">‹</button><b>深聚积分</b><span></span></div>';
-    html += '<div class="w-card"><div class="w-card-label">积分余额</div><div class="w-card-balance">' + (w.loading ? "…" : w.balance) + '</div>';
+    html += '<div class="w-card"><div class="w-card-label">积分余额</div><div class="w-card-balance">' + (w.loading ? "…" : Number(w.balance || 0).toFixed(2)) + '</div>';
     html += '<div class="w-card-sub">' + (w.paySet ? "支付密码已设置" : "尚未设置支付密码") + "</div></div>";
     html += '<div class="w-actions-row">';
     html += '<button class="w-btn" data-action="wallet-open-modal" data-id="setPay">' + (w.paySet ? "修改支付密码" : "设置支付密码") + "</button>";
@@ -2688,6 +2695,16 @@ window.ic = window.ic || function (n) {
     if (state.user && state.user.isRoot === true) html += '<button class="w-btn" data-action="wallet-open-modal" data-id="recharge">管理充值</button>';
     html += "</div>";
     if (w.error) html += '<div class="w-error">' + esc(w.error) + "</div>";
+    html += '<div class="w-section-title">支付方式</div>';
+    html += '<div class="w-paymethods">';
+    (w.payMethods || []).forEach(function (m) {
+      html += '<div class="w-paymethod' + (m.enabled ? "" : " disabled") + (m.isDefault ? " active" : "") + '"' + (m.enabled ? ' data-action="wallet-set-paymethod" data-id="' + esc(m.id) + '"' : '') + '>';
+      html += '<div class="w-paymethod-name">' + esc(m.name) + (m.isDefault ? '<span class="w-paymethod-tag">默认</span>' : "") + '</div>';
+      html += '<div class="w-paymethod-status">' + (m.enabled ? (m.isDefault ? "已启用" : "点击设为默认") : "即将开放") + '</div>';
+      html += '</div>';
+    });
+    if (!w.payMethods || !w.payMethods.length) html += '<div class="w-empty">' + (w.payMethodsLoading ? "加载中…" : "暂无支付方式") + '</div>';
+    html += '</div>';
     html += '<div class="w-section-title">积分明细</div>';
     html += '<div class="w-tx-list">';
     if (w.loading) html += '<div class="w-empty">加载中…</div>';
@@ -5196,9 +5213,9 @@ window.ic = window.ic || function (n) {
         const note = noteEl ? noteEl.value : "";
         const pp = ppEl ? ppEl.value : "";
         if (!to) { toast("请输入收款方"); break; }
-        if (!(amount >= 1)) { toast("转账金额至少为 1 积分"); break; }
+        if (!(amount >= 0.01)) { toast("转账金额至少为 0.01 积分"); break; }
         if (!/^\d{6}$/.test(pp)) { toast("请输入 6 位支付密码"); break; }
-        api("POST", "/api/wallet/transfer", { to: to, amount: Math.floor(amount), note: note, payPassword: pp }).then(function () {
+        api("POST", "/api/wallet/transfer", { to: to, amount: Math.round(amount * 100) / 100, note: note, payPassword: pp }).then(function () {
           state.walletModal = null;
           toast("转账成功");
           loadWallet();
@@ -5218,6 +5235,15 @@ window.ic = window.ic || function (n) {
           state.walletModal = null;
           toast("已处理");
           loadWallet();
+        }).catch(function (e) { toast(e.message); });
+        break;
+      }
+      case "wallet-set-paymethod": {
+        api("POST", "/api/pay/methods", { method: id }).then(function (pd) {
+          state.wallet.payMethods = (pd && pd.methods) || state.wallet.payMethods;
+          state.wallet.defaultPayMethod = (pd && pd.defaultMethod) || state.wallet.defaultPayMethod;
+          toast("已设为默认支付方式");
+          render();
         }).catch(function (e) { toast(e.message); });
         break;
       }

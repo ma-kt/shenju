@@ -1,6 +1,6 @@
 {
   "name": "shenju",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "深聚桌面客户端：社交 / 音乐 / 办公，双击 docx 用内嵌编辑器打开",
   "main": "desktop-app/main.js",
@@ -67,7 +67,9 @@
       {
         "provider": "github",
         "owner": "ma-kt",
-        "repo": "shenju"
+        "repo": "shenju",
+        "releaseType": "release",
+        "vPrefixedTagName": true
       }
     ]
   },
