@@ -142,8 +142,11 @@ function createMainWin() {
     title: "深聚",
     icon: ICON_PATH,
     autoHideMenuBar: true,
+    backgroundColor: "#ffffff",
+    show: false,
     webPreferences: commonWebPrefs()
   });
+  mainWin.once("ready-to-show", function () { try { mainWin.show(); } catch (e) {} });
   mainWin.loadURL(baseUrl() + "/desktop");
   mainWin.on("closed", function () { mainWin = null; });
   mainWin.on("minimize", function () { checkForUpdates(); tryInstallIfReady(); });
@@ -163,8 +166,11 @@ function openLocalFile(absPath) {
     title: path.basename(absPath) + " - 深聚办公",
     icon: ICON_PATH,
     autoHideMenuBar: true,
+    backgroundColor: "#ffffff",
+    show: false,
     webPreferences: commonWebPrefs()
   });
+  win.once("ready-to-show", function () { try { win.show(); } catch (e) {} });
   win.loadURL(baseUrl() + "/office-local?file=" + encodeURIComponent(absPath));
   win.webContents.setWindowOpenHandler(function (d) {
     if (d.url && /^https?:/i.test(d.url)) { shell.openExternal(d.url); }

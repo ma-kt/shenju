@@ -103,6 +103,8 @@ function ensureVipFields() {
 }
 function ensureAllFields() { ensureRootUser(); ensureWalletFields(); ensureDevFields(); ensureVipFields(); ensureOfficeFields(); }
 function ensureOfficeFields() { if (!Array.isArray(db.officeDocs)) { db.officeDocs = []; try { save(); } catch (e) {} } }
+const CLOUD_UNIT_BYTES = { MB: 1048576, GB: 1073741824, TB: 1099511627776 };
+const CLOUD_MAX_BYTES = CLOUD_UNIT_BYTES.TB * 1024;
 ensureAllFields();
 // ===== VIP / SVIP 会员与云盘永久空间 =====
 const VIP_BASE_SPACE_GB = 10;
@@ -127,8 +129,6 @@ function vipDiscountOf(u) {
   return lvl >= 2 ? VIP_DISCOUNT.svip : lvl >= 1 ? VIP_DISCOUNT.vip : VIP_DISCOUNT.normal;
 }
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
-const CLOUD_UNIT_BYTES = { MB: 1048576, GB: 1073741824, TB: 1099511627776 };
-const CLOUD_MAX_BYTES = CLOUD_UNIT_BYTES.TB * 1024;
 function cloudBytesOf(amount, unit) {
   const u = String(unit || "GB").toUpperCase();
   const factor = CLOUD_UNIT_BYTES[u] || CLOUD_UNIT_BYTES.GB;
@@ -875,7 +875,7 @@ function pageHtml(mode, musicOnly) {
     '<script src="/assets/app.js?v=' + currentAssetHash + '"></script>',
     '<script src="/assets/music.js?v=' + currentAssetHash + '"></script>',
     '<script>window.addEventListener("error",function(e){try{fetch("/_diag/log",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:"err",m:e.message||String(e),src:(e.filename||"")+":"+(e.lineno||"")})}).catch(function(){})}catch(_){}});</script>',
-    '<script>window.addEventListener("unhandledrejection",function(e){try{var r=e.reason||{};fetch("/_diag/log",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:"rej",m:r.message||String(r)})}).catch(function(){})}catch(_){}});</script>',musicOnly ? '<script>if("serviceWorker" in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})})}if("caches" in window){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})})}</script>' : '<script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).catch(function(){});});}</script>',
+    '<script>window.addEventListener("unhandledrejection",function(e){try{var r=e.reason||{};fetch("/_diag/log",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:"rej",m:r.message||String(r)})}).catch(function(){})}catch(_){}});</script>',musicOnly ? '<script>if("serviceWorker" in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})})}if("caches" in window){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})})}</script>' : '<script>if("serviceWorker" in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})}).catch(function(){});}if("caches" in window){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})}).catch(function(){});}</script>',
     "</body>",
     "</html>"
   ].join("\n");
