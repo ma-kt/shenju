@@ -1175,6 +1175,7 @@
   function topbarHtml() {
     const m = M();
     return '<div class="kam-topbar">' +
+      '<button class="kam-iconbtn kam-back-btn" data-action="music-close" title="返回">' + mi("chevron_left") + '</button>' +
       '<div class="kam-search">' + mi("search") + '<input class="kam-search-input" type="text" placeholder="搜索歌曲、歌手、专辑" value="' + esc(m.query) + '"></div>' +
       '<div class="kam-top-right">' +
       '<button class="kam-iconbtn" data-action="music-nav" data-page="search" title="搜索">' + mi("search") + "</button>" +
@@ -1451,6 +1452,7 @@
     injectKaraokeStyles();
     const m = M();
     let h = '<div class="kam-app">';
+    if (window.APP_MODE === "mobile" && !window.APP_MUSIC_ONLY) h += '<button class="music-close-fab" data-action="music-close" title="返回">&#8249;</button>';
     h += '<div class="kam-body">' + (window.APP_MODE === "mobile" ? "" : navHtml()) + '<div class="kam-main">' + (window.APP_MODE === "mobile" ? "" : topbarHtml()) + contentHtml() + "</div></div>";
     h += bottomBarHtml();
     if (window.APP_MODE === "mobile") h += mobileTabBarHtml(m.page);
@@ -2015,7 +2017,8 @@
         if (list[idx]) playTrackMv(list[idx], list, idx);
         break;
       }
-      case "music-toggle": togglePlay(); render(); break;
+      case "music-close": { if (S && S.state) { S.state.musicOpen = false; if (S.render) S.render(); } return; }
+    case "music-toggle": togglePlay(); render(); break;
       case "music-next": next(); break;
       case "music-prev": prev(); break;
       case "music-cyclemode": cycleMode(); persist(); render(); break;
@@ -2288,6 +2291,7 @@
 
   window.SJMusic = {
     musicHtml: musicHtml,
+    settingsHtml: pageSettings,
     embedHtml: embedHtml,
     go: go,
     search: search,

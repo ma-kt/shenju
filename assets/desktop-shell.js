@@ -58,7 +58,8 @@
       send: '<svg viewBox="0 0 24 24" width="18" height="18"><line x1="22" y1="2" x2="11" y2="13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><polygon points="22 2 15 22 11 13 2 9 22 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
       edit: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       wallet: '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M20 12V8H6a2 2 0 0 1 0-4h12v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
-      coin: '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v10M9.5 9.5c0-1 1.1-1.6 2.5-1.6s2.5.6 2.5 1.6-1.1 1.4-2.5 1.6-2.5.6-2.5 1.6 1.1 1.6 2.5 1.6 2.5-.6 2.5-1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+      coin: '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v10M9.5 9.5c0-1 1.1-1.6 2.5-1.6s2.5.6 2.5 1.6-1.1 1.4-2.5 1.6-2.5.6-2.5 1.6 1.1 1.6 2.5 1.6 2.5-.6 2.5-1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      dev: '<svg viewBox="0 0 24 24" width="22" height="22"><polyline points="16 18 22 12 16 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><polyline points="8 6 2 12 8 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     };
 
     const RAIL = [
@@ -573,6 +574,9 @@
           h += '</button>';
         });
         h += '</div>';
+        const __paySet = !!p.paySet;
+        if (!__paySet) h += '<div class="cashier-warn">未设置支付密码，无法使用积分支付。请先到「钱包」设置 6 位支付密码。</div>';
+        if (c.detail.method === "points" && __paySet) h += '<div class="cashier-paypwd"><span class="cashier-paypwd-label">支付密码</span><input id="cashierPayPwd" type="password" inputmode="numeric" maxlength="6" placeholder="每次付款必需 · 6 位数字" autocomplete="off" /></div>';
         h += '<div class="cashier-tip">支付方式可在「钱包 → 支付方式」中管理与切换</div>';
       }
       h += '</div>';
@@ -589,11 +593,16 @@
       if (!c || c.busy || !c.preview) return;
       const method = c.detail.method || "points";
       if (method !== "points") { SJ.toast("该支付方式即将开放，敬请期待"); return; }
+      if (!c.preview.paySet) { SJ.toast("请先在钱包设置支付密码"); return; }
+      const pwdEl = document.getElementById("cashierPayPwd");
+      const payPassword = pwdEl ? String(pwdEl.value || "") : "";
+      if (!/^\d{6}$/.test(payPassword)) { SJ.toast("请输入 6 位支付密码"); if (pwdEl) pwdEl.focus(); return; }
       c.busy = true; SJ.render();
       let url, body;
       if (c.bizType === "cloud") { url = "/api/cloud/buy"; body = { amount: cloudAmountVal(), unit: cloudUnitVal() }; }
       else if (c.bizType === "vip") { url = "/api/vip/buy"; body = { plan: c.detail.planId }; }
       else { c.busy = false; return; }
+      body.payPassword = payPassword;
       SJ.api("POST", url, body).then(function () {
         c.busy = false; sh.cashier = null; SJ.toast("支付成功"); SJ.render();
         loadVipInfo(); loadCloudFiles();
@@ -753,6 +762,11 @@
         ".cashier-method-tag{font-size:11px;background:#6366f1;color:#fff;border-radius:6px;padding:2px 6px}",
         ".cashier-method-off{font-size:11px;color:#94a3b8}",
         ".cashier-tip{font-size:11px;color:#94a3b8;margin-top:10px}",
+        ".cashier-warn{margin-top:10px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#b45309;font-size:12px;line-height:1.5}",
+        ".cashier-paypwd{margin-top:10px;display:flex;align-items:center;gap:8px}",
+        ".cashier-paypwd-label{font-size:13px;color:#334155;white-space:nowrap}",
+        ".cashier-paypwd input{flex:1;min-width:0;padding:9px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;outline:none;letter-spacing:4px;background:#fff;color:#0f172a}",
+        ".cashier-paypwd input:focus{border-color:#6366f1}",
         ".dsk-com-guild{font-size:11px;color:#94a3b8;padding:10px 12px 4px;text-transform:uppercase;letter-spacing:.5px}",
         ".dsk-com-channel{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:8px 12px;border:none;background:transparent;color:#475569;font-size:13px;border-radius:8px;cursor:pointer}",
         ".dsk-com-channel:hover{background:rgba(99,102,241,.08)}",
@@ -804,6 +818,9 @@
 ".dsk-cashier .cashier-balance,.dsk-cashier .cashier-section-title{color:#cbd5e1}",
 ".dsk-cashier .cashier-method{background:#2a2a2a;border-color:#3a3a3a;color:#e6e6e6}",
 ".dsk-cashier .cashier-method.is-selected{background:#312e57;border-color:#6366f1}",
+".dsk-cashier .cashier-warn{background:#422006;color:#fcd34d}",
+".dsk-cashier .cashier-paypwd-label{color:#cbd5e1}",
+".dsk-cashier .cashier-paypwd input{background:#1f2937;border-color:#374151;color:#f1f5f9}",
 ".dsk-post-card{background:#2a2a2a;border-color:#3a3a3a}",
 ".dsk-post-title{color:#f1f5f9}",
 ".dsk-post-content{color:#cbd5e1}",
@@ -878,6 +895,7 @@
       h += '<div class="dsk-settings-side">';
       h += '<button class="dsk-settings-tab' + (sh.settingsTab === "arch" ? " active" : "") + '" data-action="dsk-settings-tab" data-id="arch">架构</button>';
       h += '<button class="dsk-settings-tab' + (sh.settingsTab === "about" ? " active" : "") + '" data-action="dsk-settings-tab" data-id="about">关于</button>';
+      h += '<button class="dsk-settings-tab' + (sh.settingsTab === "music" ? " active" : "") + '" data-action="dsk-settings-tab" data-id="music">音乐</button>';
       h += '</div>';
       h += '<div class="dsk-settings-main">';
       if (sh.settingsTab === "about") {
@@ -889,6 +907,14 @@
         h += '<div class="dsk-about-meta"><span>渲染</span><b>WebView2 (Chromium)</b></div>';
         h += '<div class="dsk-about-meta"><span>环境</span><b>' + (isHost ? "D1 内嵌" : "浏览器") + '</b></div>';
         if (!isHost) h += '<div class="dsk-about-hint">当前为浏览器环境，完整设置（含检查更新）请在 D1 客户端内打开。</div>';
+      } else if (sh.settingsTab === "music") {
+        h += '<div class="dsk-music-settings">';
+        if (window.SJMusic && typeof SJMusic.settingsHtml === "function") {
+          try { h += SJMusic.settingsHtml(); } catch (err) { h += '<div class="dsk-empty">音乐设置加载失败</div>'; }
+        } else {
+          h += '<div class="dsk-empty">音乐模块未加载</div>';
+        }
+        h += '</div>';
       } else {
         h += '<h4>D1 五层架构</h4>';
         const layers = [
@@ -1005,6 +1031,7 @@
       h += '<button class="dsk-rail-btn" data-action="dsk-music" title="深聚音乐">' + I.music + "</button>";
       h += '<button class="dsk-rail-btn" data-action="dsk-office" title="深聚办公">' + I.office + "</button>";
       h += '<button class="dsk-rail-btn" data-action="open-wallet" title="积分钱包">' + I.wallet + "</button>";
+      h += '<button class="dsk-rail-btn" data-action="dev-open" title="开发者平台">' + I.dev + "</button>";
       h += '<button class="dsk-rail-btn" data-action="open-settings" title="设置">' + I.settings + "</button>";
       h += '<button class="dsk-rail-btn" data-action="logout" title="退出登录">' + I.logout + "</button>";
       h += "</div>";

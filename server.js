@@ -2421,6 +2421,8 @@ function fetchCoverBuffer(u) {
   }
   if (pathname === "/api/vip/buy" && req.method === "POST") {
     const body = await readBody(req);
+    if (me.paySet !== true) return fail(res, "请先在钱包设置支付密码", 400);
+    if (!payVerify(me, String(body.payPassword || ""))) return fail(res, "支付密码不正确", 403);
     const key = String(body.plan || "");
     const plan = VIP_PLANS[key];
     if (!plan) return fail(res, "套餐不存在", 400);
@@ -2445,6 +2447,8 @@ function fetchCoverBuffer(u) {
   }
   if (pathname === "/api/cloud/buy" && req.method === "POST") {
     const body = await readBody(req);
+    if (me.paySet !== true) return fail(res, "请先在钱包设置支付密码", 400);
+    if (!payVerify(me, String(body.payPassword || ""))) return fail(res, "支付密码不正确", 403);
     let bytes = 0;
     if (body.amount !== undefined && body.amount !== null && body.amount !== "") {
       bytes = cloudBytesOf(body.amount, body.unit);
@@ -2838,7 +2842,7 @@ function fetchCoverBuffer(u) {
       return fail(res, "不支持的业务类型", 400);
     }
     const balance = round2(me.points || 0);
-    return sendJson(res, 200, { bizType: bizType, label: label, detail: detail, originalPrice: original, price: price, discount: discount, balance: balance, enough: balance >= price, methods: payMethodList(me), defaultMethod: me.defaultPayMethod || "points" });
+    return sendJson(res, 200, { bizType: bizType, label: label, detail: detail, originalPrice: original, price: price, discount: discount, balance: balance, enough: balance >= price, methods: payMethodList(me), defaultMethod: me.defaultPayMethod || "points", paySet: me.paySet === true });
   }
   if (pathname === "/api/posts" && req.method === "GET") {
     const q = new URL(req.url, "http://localhost").searchParams;

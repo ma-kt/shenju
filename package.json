@@ -1,6 +1,6 @@
 {
   "name": "shenju",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "private": true,
   "description": "深聚桌面客户端：社交 / 音乐 / 办公，双击 docx 用内嵌编辑器打开",
   "main": "desktop-app/main.js",
